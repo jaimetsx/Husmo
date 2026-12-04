@@ -13,6 +13,8 @@ FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
 add_executable(husmo_core_tests
+    byte_reader_test.cpp
+    ethernet_test.cpp
     version_test.cpp
 )
 target_link_libraries(husmo_core_tests PRIVATE husmo::core GTest::gtest_main)
