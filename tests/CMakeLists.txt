@@ -36,6 +36,13 @@ target_link_libraries(husmo-make-sample PRIVATE husmo::core)
 target_include_directories(husmo-make-sample PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 husmo_set_target_options(husmo-make-sample)
 
+add_executable(husmo_cli_tests
+    command_line_test.cpp
+)
+target_link_libraries(husmo_cli_tests PRIVATE husmo_cli_support GTest::gtest_main)
+husmo_set_target_options(husmo_cli_tests)
+
 # PRE_TEST discovery runs the binaries at test time, not at build time, so the
 # build does not depend on the ASan runtime being on PATH.
 gtest_discover_tests(husmo_core_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST)

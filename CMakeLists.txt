@@ -17,6 +17,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerOptions)
 
 add_subdirectory(core)
+add_subdirectory(capture)
+add_subdirectory(cli)
 
 if(HUSMO_BUILD_TESTS)
     enable_testing()
