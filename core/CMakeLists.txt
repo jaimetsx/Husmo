@@ -5,6 +5,7 @@ add_library(husmo_core STATIC
     src/i18n.cpp
     src/icmp.cpp
     src/ipv4.cpp
+    src/pcap_file.cpp
     src/tcp.cpp
     src/udp.cpp
     src/version.cpp

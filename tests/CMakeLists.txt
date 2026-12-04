@@ -20,6 +20,7 @@ add_executable(husmo_core_tests
     i18n_test.cpp
     icmp_test.cpp
     ipv4_test.cpp
+    pcap_file_test.cpp
     robustness_test.cpp
     tcp_test.cpp
     udp_test.cpp
@@ -28,6 +29,12 @@ add_executable(husmo_core_tests
 target_include_directories(husmo_core_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(husmo_core_tests PRIVATE husmo::core GTest::gtest_main)
 husmo_set_target_options(husmo_core_tests)
+
+# Generates a synthetic capture for trying out husmo-cli.
+add_executable(husmo-make-sample make_sample_pcap.cpp)
+target_link_libraries(husmo-make-sample PRIVATE husmo::core)
+target_include_directories(husmo-make-sample PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+husmo_set_target_options(husmo-make-sample)
 
 # PRE_TEST discovery runs the binaries at test time, not at build time, so the
 # build does not depend on the ASan runtime being on PATH.
