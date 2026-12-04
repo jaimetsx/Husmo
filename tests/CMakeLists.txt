@@ -17,6 +17,7 @@ add_executable(husmo_core_tests
     decoder_test.cpp
     ethernet_test.cpp
     format_test.cpp
+    hex_dump_test.cpp
     i18n_test.cpp
     icmp_test.cpp
     ipv4_test.cpp
