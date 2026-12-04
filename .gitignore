@@ -1,0 +1,16 @@
+# Build output
+/build/
+/out/
+
+# Personal CMake overrides (e.g. a different NPCAP_SDK_DIR)
+CMakeUserPresets.json
+
+# IDE state
+.vs/
+.vscode/
+*.user
+
+# Captures: never commit real traffic
+*.pcap
+*.pcapng
+*.cap
