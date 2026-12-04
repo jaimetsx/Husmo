@@ -45,9 +45,13 @@ target_link_libraries(husmo_cli_tests PRIVATE husmo_cli_support GTest::gtest_mai
 husmo_set_target_options(husmo_cli_tests)
 
 # PRE_TEST discovery runs the binaries at test time, not at build time, so the
-# build does not depend on the ASan runtime being on PATH.
-gtest_discover_tests(husmo_core_tests DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST)
+# build does not depend on the ASan runtime being on PATH. Listing the tests of
+# an ASan build can take longer than the default 5 seconds on a cold CI runner.
+set(husmo_discovery_timeout 60)
+gtest_discover_tests(husmo_core_tests DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
+gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
 
 if(HUSMO_BUILD_GUI)
     find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -59,7 +63,8 @@ if(HUSMO_BUILD_GUI)
     target_link_libraries(husmo_gui_tests PRIVATE husmo_gui_model Qt6::Test GTest::gtest_main)
     husmo_set_target_options(husmo_gui_tests)
     husmo_deploy_qt(husmo_gui_tests)
-    gtest_discover_tests(husmo_gui_tests DISCOVERY_MODE PRE_TEST)
+    gtest_discover_tests(husmo_gui_tests DISCOVERY_MODE PRE_TEST
+        DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
 
     add_test(NAME Translations.SpanishIsComplete
         COMMAND "${CMAKE_COMMAND}"
