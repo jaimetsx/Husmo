@@ -1,4 +1,5 @@
 #include "elevation.hpp"
+#include "language.hpp"
 #include "main_window.hpp"
 
 #include "husmo/version.hpp"
@@ -16,6 +17,9 @@ int main(int argc, char* argv[]) {
     QApplication::setApplicationVersion(
         QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size())));
 
+    husmo::gui::LanguageSwitcher languages;
+    languages.apply(husmo::gui::LanguageSwitcher::initialLanguage());
+
     // A packet analyzer parses hostile input; it must never run elevated.
     if (husmo::gui::is_elevated()) {
         QMessageBox::critical(nullptr, QStringLiteral("husmo"),
@@ -25,7 +29,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    husmo::gui::MainWindow window;
+    husmo::gui::MainWindow window(languages);
     window.show();
     return QApplication::exec();
 }

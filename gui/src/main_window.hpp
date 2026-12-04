@@ -1,11 +1,13 @@
 #pragma once
 
 #include "husmo/capture.hpp"
+#include "husmo/i18n.hpp"
 #include "husmo/packet.hpp"
 
 #include <QMainWindow>
 #include <QPointer>
 
+#include <optional>
 #include <vector>
 
 class QAction;
@@ -19,13 +21,15 @@ class QToolBar;
 namespace husmo::gui {
 
 class CaptureWorker;
+class LanguageSwitcher;
 class PacketTableModel;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    // `languages` must outlive the window.
+    explicit MainWindow(LanguageSwitcher& languages, QWidget* parent = nullptr);
     ~MainWindow() override;
 
 protected:
@@ -52,11 +56,13 @@ private:
     void createToolBar();
     void createTable();
     void retranslateUi();
+    void setLanguage(Language language);
     void setState(State state);
     void updateStatus();
     void stopAndWait();
     [[nodiscard]] QString errorMessage(const capture::CaptureError& error) const;
 
+    LanguageSwitcher& languages_;
     PacketTableModel* model_ = nullptr;
     QTableView* table_ = nullptr;
     QComboBox* interfaces_ = nullptr;
@@ -66,7 +72,10 @@ private:
 
     QMenu* fileMenu_ = nullptr;
     QMenu* captureMenu_ = nullptr;
+    QMenu* languageMenu_ = nullptr;
     QMenu* helpMenu_ = nullptr;
+    QAction* englishAction_ = nullptr;
+    QAction* spanishAction_ = nullptr;
     QAction* quitAction_ = nullptr;
     QAction* refreshAction_ = nullptr;
     QAction* startAction_ = nullptr;
@@ -78,7 +87,9 @@ private:
     QPointer<QThread> captureThread_;
     QPointer<CaptureWorker> worker_;
     QString captureInterface_;  // display name of the interface being captured
-    QString interfacesProblem_;  // why the interface list is empty, if it is
+    // Why the interface list could not be loaded. Kept untranslated so the
+    // message follows language changes.
+    std::optional<capture::CaptureError> interfacesProblem_;
     State state_ = State::Idle;
 };
 

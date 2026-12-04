@@ -8,7 +8,7 @@ endif()
 set(HUSMO_QT_DIR "${qt_dir_default}" CACHE PATH "Qt installation (contains lib/cmake/Qt6)")
 list(APPEND CMAKE_PREFIX_PATH "${HUSMO_QT_DIR}")
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Widgets LinguistTools)
 qt_standard_project_setup()
 
 # Copies the Qt DLLs and plugins next to an executable so it runs straight
@@ -37,6 +37,8 @@ qt_add_executable(husmo-gui WIN32
     src/capture_worker.hpp
     src/elevation.cpp
     src/elevation.hpp
+    src/language.cpp
+    src/language.hpp
     src/main.cpp
     src/main_window.cpp
     src/main_window.hpp
@@ -44,3 +46,14 @@ qt_add_executable(husmo-gui WIN32
 target_link_libraries(husmo-gui PRIVATE husmo_gui_model husmo::capture Qt6::Widgets)
 husmo_set_target_options(husmo-gui)
 husmo_deploy_qt(husmo-gui)
+
+# Spanish translation of the interface. English is the source language.
+# `cmake --build --preset <preset> --target update_translations` refreshes the
+# .ts file from the tr() calls; edit it with Qt Linguist. The compiled .qm is
+# embedded in the executable under :/i18n.
+qt_add_translations(
+    TARGETS husmo-gui
+    SOURCE_TARGETS husmo-gui husmo_gui_model
+    TS_FILES translations/husmo_es.ts
+    RESOURCE_PREFIX /i18n
+    LUPDATE_OPTIONS -no-obsolete -locations none)

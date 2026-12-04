@@ -57,4 +57,9 @@ if(HUSMO_BUILD_GUI)
     husmo_set_target_options(husmo_gui_tests)
     husmo_deploy_qt(husmo_gui_tests)
     gtest_discover_tests(husmo_gui_tests DISCOVERY_MODE PRE_TEST)
+
+    add_test(NAME Translations.SpanishIsComplete
+        COMMAND "${CMAKE_COMMAND}"
+                -DTS_FILE=${PROJECT_SOURCE_DIR}/gui/translations/husmo_es.ts
+                -P "${PROJECT_SOURCE_DIR}/cmake/CheckTranslations.cmake")
 endif()

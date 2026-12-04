@@ -1,11 +1,13 @@
 #include "main_window.hpp"
 
 #include "capture_worker.hpp"
+#include "language.hpp"
 #include "packet_table_model.hpp"
 
 #include "husmo/version.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -45,9 +47,11 @@ const QString interface_setting = QStringLiteral("capture/interface");
 
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(LanguageSwitcher& languages, QWidget* parent)
+    : QMainWindow(parent), languages_(languages) {
     resize(1150, 680);
     model_ = new PacketTableModel(this);
+    model_->setLanguage(languages_.current());
 
     createActions();
     createMenus();
@@ -88,6 +92,18 @@ void MainWindow::createActions() {
 
     aboutAction_ = new QAction(this);
     connect(aboutAction_, &QAction::triggered, this, &MainWindow::showAbout);
+
+    // Each language is named in itself, so it is recognizable whatever the
+    // current language is; these texts are deliberately not translated.
+    auto* languageGroup = new QActionGroup(this);
+    englishAction_ = new QAction(QStringLiteral("English"), languageGroup);
+    spanishAction_ = new QAction(QStringLiteral("Español"), languageGroup);
+    for (QAction* action : {englishAction_, spanishAction_}) {
+        action->setCheckable(true);
+    }
+    (languages_.current() == Language::Spanish ? spanishAction_ : englishAction_)->setChecked(true);
+    connect(englishAction_, &QAction::triggered, this, [this] { setLanguage(Language::English); });
+    connect(spanishAction_, &QAction::triggered, this, [this] { setLanguage(Language::Spanish); });
 }
 
 void MainWindow::createMenus() {
@@ -100,6 +116,10 @@ void MainWindow::createMenus() {
     captureMenu_->addSeparator();
     captureMenu_->addAction(clearAction_);
     captureMenu_->addAction(refreshAction_);
+
+    languageMenu_ = menuBar()->addMenu(QString());
+    languageMenu_->addAction(englishAction_);
+    languageMenu_->addAction(spanishAction_);
 
     helpMenu_ = menuBar()->addMenu(QString());
     helpMenu_->addAction(aboutAction_);
@@ -146,7 +166,7 @@ void MainWindow::createTable() {
     const int character = table_->fontMetrics().horizontalAdvance(QLatin1Char('0'));
     const std::pair<int, int> widths[] = {
         {PacketTableModel::Number, 8},   {PacketTableModel::Time, 17},
-        {PacketTableModel::Protocol, 8}, {PacketTableModel::Source, 23},
+        {PacketTableModel::Protocol, 10}, {PacketTableModel::Source, 23},
         {PacketTableModel::Destination, 23}, {PacketTableModel::Length, 8},
     };
     for (const auto& [column, characters] : widths) {
@@ -160,6 +180,7 @@ void MainWindow::retranslateUi() {
     setWindowTitle(tr("husmo - packet analyzer"));
     fileMenu_->setTitle(tr("&File"));
     captureMenu_->setTitle(tr("&Capture"));
+    languageMenu_->setTitle(tr("&Language"));
     helpMenu_->setTitle(tr("&Help"));
     toolBar_->setWindowTitle(tr("Capture"));
 
@@ -180,6 +201,16 @@ void MainWindow::retranslateUi() {
     updateStatus();
 }
 
+void MainWindow::setLanguage(Language language) {
+    if (language == languages_.current()) {
+        return;
+    }
+    // Qt-side texts retranslate through QEvent::LanguageChange; packet texts
+    // come from husmo's core and are rebuilt by the model.
+    languages_.apply(language);
+    model_->setLanguage(language);
+}
+
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
@@ -196,11 +227,11 @@ void MainWindow::refreshInterfaces() {
     const QString previous = interfaces_->currentData().toString();
     const QString saved = QSettings().value(interface_setting).toString();
     interfaces_->clear();
-    interfacesProblem_.clear();
+    interfacesProblem_.reset();
 
     const auto list = capture::list_interfaces();
     if (!list) {
-        interfacesProblem_ = errorMessage(list.error());
+        interfacesProblem_ = list.error();
     } else {
         for (const capture::InterfaceInfo& info : *list) {
             QString label = display_name(info);
@@ -320,7 +351,7 @@ void MainWindow::updateStatus() {
     QString state;
     switch (state_) {
     case State::Idle:
-        state = interfacesProblem_.isEmpty() ? tr("Ready") : interfacesProblem_;
+        state = interfacesProblem_ ? errorMessage(*interfacesProblem_) : tr("Ready");
         break;
     case State::Starting: state = tr("Opening %1...").arg(captureInterface_); break;
     case State::Capturing: state = tr("Capturing on %1").arg(captureInterface_); break;
