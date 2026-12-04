@@ -33,6 +33,8 @@ target_link_libraries(husmo_gui_model PUBLIC husmo::core Qt6::Core Qt6::Gui)
 husmo_set_target_options(husmo_gui_model)
 
 qt_add_executable(husmo-gui WIN32
+    src/capture_worker.cpp
+    src/capture_worker.hpp
     src/elevation.cpp
     src/elevation.hpp
     src/main.cpp

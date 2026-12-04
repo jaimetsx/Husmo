@@ -1,14 +1,85 @@
 #pragma once
 
+#include "husmo/capture.hpp"
+#include "husmo/packet.hpp"
+
 #include <QMainWindow>
+#include <QPointer>
+
+#include <vector>
+
+class QAction;
+class QComboBox;
+class QLabel;
+class QMenu;
+class QTableView;
+class QThread;
+class QToolBar;
 
 namespace husmo::gui {
+
+class CaptureWorker;
+class PacketTableModel;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+    ~MainWindow() override;
+
+protected:
+    void changeEvent(QEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+
+private slots:
+    void refreshInterfaces();
+    void startCapture();
+    void stopCapture();
+    void clearPackets();
+    void showAbout();
+
+    void onCaptureStarted();
+    void onPacketsCaptured(std::vector<husmo::PacketRecord> packets);
+    void onCaptureFailed(const husmo::capture::CaptureError& error);
+    void onCaptureFinished();
+
+private:
+    enum class State { Idle, Starting, Capturing, Stopping };
+
+    void createActions();
+    void createMenus();
+    void createToolBar();
+    void createTable();
+    void retranslateUi();
+    void setState(State state);
+    void updateStatus();
+    void stopAndWait();
+    [[nodiscard]] QString errorMessage(const capture::CaptureError& error) const;
+
+    PacketTableModel* model_ = nullptr;
+    QTableView* table_ = nullptr;
+    QComboBox* interfaces_ = nullptr;
+    QLabel* interfaceLabel_ = nullptr;
+    QLabel* statusLabel_ = nullptr;
+    QToolBar* toolBar_ = nullptr;
+
+    QMenu* fileMenu_ = nullptr;
+    QMenu* captureMenu_ = nullptr;
+    QMenu* helpMenu_ = nullptr;
+    QAction* quitAction_ = nullptr;
+    QAction* refreshAction_ = nullptr;
+    QAction* startAction_ = nullptr;
+    QAction* stopAction_ = nullptr;
+    QAction* clearAction_ = nullptr;
+    QAction* aboutAction_ = nullptr;
+
+    // QPointer: both objects delete themselves when the capture thread ends.
+    QPointer<QThread> captureThread_;
+    QPointer<CaptureWorker> worker_;
+    QString captureInterface_;  // display name of the interface being captured
+    QString interfacesProblem_;  // why the interface list is empty, if it is
+    State state_ = State::Idle;
 };
 
 }  // namespace husmo::gui
