@@ -15,6 +15,7 @@ include(GoogleTest)
 add_executable(husmo_core_tests
     byte_reader_test.cpp
     decoder_test.cpp
+    detail_test.cpp
     ethernet_test.cpp
     format_test.cpp
     hex_dump_test.cpp

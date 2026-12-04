@@ -1,5 +1,6 @@
 add_library(husmo_core STATIC
     src/decoder.cpp
+    src/detail.cpp
     src/ethernet.cpp
     src/format.cpp
     src/hex_dump.cpp

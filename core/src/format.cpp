@@ -8,38 +8,8 @@ namespace husmo {
 
 namespace {
 
-template <typename... Args>
-[[nodiscard]] std::string translate(Text id, Language language, const Args&... args) {
-    return std::vformat(text(id, language), std::make_format_args(args...));
-}
-
-[[nodiscard]] Text error_text(ParseError error) noexcept {
-    switch (error) {
-    case ParseError::Truncated: return Text::ErrorTruncated;
-    case ParseError::InvalidVersion: return Text::ErrorInvalidVersion;
-    case ParseError::InvalidHeaderLength: return Text::ErrorInvalidHeaderLength;
-    case ParseError::InvalidTotalLength: return Text::ErrorInvalidTotalLength;
-    }
-    return Text::ErrorTruncated;
-}
-
 [[nodiscard]] std::string icmp_description(const IcmpHeader& icmp, Language language) {
-    std::string description;
-    switch (icmp.type) {
-    case icmp_type::echo_reply: description = text(Text::IcmpEchoReply, language); break;
-    case icmp_type::destination_unreachable:
-        description = text(Text::IcmpDestinationUnreachable, language);
-        break;
-    case icmp_type::redirect: description = text(Text::IcmpRedirect, language); break;
-    case icmp_type::echo_request: description = text(Text::IcmpEchoRequest, language); break;
-    case icmp_type::time_exceeded: description = text(Text::IcmpTimeExceeded, language); break;
-    case icmp_type::parameter_problem:
-        description = text(Text::IcmpParameterProblem, language);
-        break;
-    default:
-        description = translate(Text::IcmpOther, language, icmp.type, icmp.code);
-        break;
-    }
+    std::string description = icmp_type_description(icmp.type, icmp.code, language);
     if (icmp.echo) {
         description += std::format(" id={} seq={}", icmp.echo->identifier,
                                    icmp.echo->sequence_number);
@@ -82,7 +52,7 @@ void set_endpoints(const DecodedPacket& packet, SummaryFields& fields) {
 
     if (packet.failure) {
         notes.push_back(translate(Text::Malformed, language, layer_name(packet.failure->layer),
-                                  text(error_text(packet.failure->error), language)));
+                                  parse_error_text(packet.failure->error, language)));
     } else if (packet.ipv4) {
         const Ipv4Header& ip = *packet.ipv4;
         if (ip.is_fragment()) {
@@ -102,6 +72,30 @@ void set_endpoints(const DecodedPacket& packet, SummaryFields& fields) {
 }
 
 }  // namespace
+
+std::string_view parse_error_text(ParseError error, Language language) noexcept {
+    switch (error) {
+    case ParseError::Truncated: return text(Text::ErrorTruncated, language);
+    case ParseError::InvalidVersion: return text(Text::ErrorInvalidVersion, language);
+    case ParseError::InvalidHeaderLength: return text(Text::ErrorInvalidHeaderLength, language);
+    case ParseError::InvalidTotalLength: return text(Text::ErrorInvalidTotalLength, language);
+    }
+    return text(Text::ErrorTruncated, language);
+}
+
+std::string icmp_type_description(std::uint8_t type, std::uint8_t code, Language language) {
+    switch (type) {
+    case icmp_type::echo_reply: return std::string(text(Text::IcmpEchoReply, language));
+    case icmp_type::destination_unreachable:
+        return std::string(text(Text::IcmpDestinationUnreachable, language));
+    case icmp_type::redirect: return std::string(text(Text::IcmpRedirect, language));
+    case icmp_type::echo_request: return std::string(text(Text::IcmpEchoRequest, language));
+    case icmp_type::time_exceeded: return std::string(text(Text::IcmpTimeExceeded, language));
+    case icmp_type::parameter_problem:
+        return std::string(text(Text::IcmpParameterProblem, language));
+    default: return translate(Text::IcmpOther, language, type, code);
+    }
+}
 
 std::string format_time_of_day(const Timestamp& timestamp, const std::chrono::time_zone* zone) {
     using namespace std::chrono;
