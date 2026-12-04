@@ -37,4 +37,27 @@ std::vector<std::string> hex_dump(ByteSpan data) {
     return lines;
 }
 
+std::vector<HexDumpSpan> hex_dump_spans(std::size_t data_size, std::size_t offset,
+                                        std::size_t length) {
+    if (offset >= data_size) {
+        return {};
+    }
+    // Written so that a huge length cannot overflow.
+    const std::size_t end = offset + std::min(length, data_size - offset);
+    const HexDumpLayout layout = hex_dump_layout(data_size);
+
+    std::vector<HexDumpSpan> spans;
+    for (std::size_t first = offset; first < end;) {
+        const std::size_t line = first / hex_dump_bytes_per_line;
+        const std::size_t line_end = std::min(end, (line + 1) * hex_dump_bytes_per_line);
+        const std::size_t first_index = first % hex_dump_bytes_per_line;
+        const std::size_t last_index = (line_end - 1) % hex_dump_bytes_per_line;
+        spans.push_back({line, layout.hex_column(first_index), layout.hex_column(last_index) + 2});
+        spans.push_back(
+            {line, layout.ascii_column(first_index), layout.ascii_column(last_index) + 1});
+        first = line_end;
+    }
+    return spans;
+}
+
 }  // namespace husmo

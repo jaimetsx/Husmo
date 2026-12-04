@@ -35,4 +35,20 @@ struct HexDumpLayout {
 // Bytes outside printable ASCII appear as '.' in the text column.
 [[nodiscard]] std::vector<std::string> hex_dump(ByteSpan data);
 
+// Characters [first_column, end_column) of one line of a hex dump.
+struct HexDumpSpan {
+    std::size_t line = 0;
+    std::size_t first_column = 0;
+    std::size_t end_column = 0;
+
+    friend constexpr bool operator==(const HexDumpSpan&, const HexDumpSpan&) = default;
+};
+
+// What to highlight in hex_dump() of `data_size` bytes to mark the bytes
+// [offset, offset + length): for each line they touch, a span over their hex
+// digits and then one over their text characters. Bytes past the end of the
+// data are ignored.
+[[nodiscard]] std::vector<HexDumpSpan> hex_dump_spans(std::size_t data_size, std::size_t offset,
+                                                      std::size_t length);
+
 }  // namespace husmo

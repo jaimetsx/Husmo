@@ -40,10 +40,12 @@ public:
     void setTimeZone(const std::chrono::time_zone* zone);
 
     [[nodiscard]] qsizetype malformedCount() const noexcept { return malformed_; }
+    // The packet shown in `row`, or nullptr if there is no such row.
+    [[nodiscard]] const PacketRecord* record(int row) const noexcept;
 
 private:
     struct Row {
-        PacketRecord record;  // kept for the per-layer and hex views to come
+        PacketRecord record;  // kept for the per-layer and hex views
         DecodedPacket decoded;
         std::array<QString, ColumnCount> text;  // Number is computed, not cached
         bool malformed = false;

@@ -52,6 +52,7 @@ gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST)
 if(HUSMO_BUILD_GUI)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(husmo_gui_tests
+        packet_detail_model_test.cpp
         packet_table_model_test.cpp
     )
     target_include_directories(husmo_gui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

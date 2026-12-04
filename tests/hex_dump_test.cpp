@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <numeric>
 #include <vector>
 
@@ -66,4 +67,54 @@ TEST(HexDump, OffsetWidensForLargeData) {
     ASSERT_EQ(lines.size(), 0x1001u);
     EXPECT_TRUE(lines.back().starts_with("00010000  00 "));
     EXPECT_EQ(lines.back().substr(hex_dump_layout(bytes.size()).hex_column(0), 2), "00");
+}
+
+TEST(HexDumpSpans, EmptyRangeHasNoSpans) {
+    EXPECT_TRUE(hex_dump_spans(32, 4, 0).empty());
+}
+
+TEST(HexDumpSpans, RangeWithinOneLine) {
+    const HexDumpLayout layout = hex_dump_layout(32);
+    const std::vector<HexDumpSpan> expected{
+        {0, layout.hex_column(2), layout.hex_column(4) + 2},
+        {0, layout.ascii_column(2), layout.ascii_column(4) + 1},
+    };
+    EXPECT_EQ(hex_dump_spans(32, 2, 3), expected);
+}
+
+TEST(HexDumpSpans, RangeAcrossLinesHasSpansOnEach) {
+    const HexDumpLayout layout = hex_dump_layout(32);
+    const std::vector<HexDumpSpan> expected{
+        {0, layout.hex_column(14), layout.hex_column(15) + 2},
+        {0, layout.ascii_column(14), layout.ascii_column(15) + 1},
+        {1, layout.hex_column(0), layout.hex_column(1) + 2},
+        {1, layout.ascii_column(0), layout.ascii_column(1) + 1},
+    };
+    EXPECT_EQ(hex_dump_spans(32, 14, 4), expected);
+}
+
+TEST(HexDumpSpans, SpansMatchTheDumpedText) {
+    const std::vector<std::uint8_t> bytes = sequence(40, 0x41);
+    const auto lines = hex_dump(bytes);
+    // Bytes 6..9 ("GHIJ"), which straddle the gap after the eighth byte.
+    const auto spans = hex_dump_spans(bytes.size(), 6, 4);
+    ASSERT_EQ(spans.size(), 2u);
+    const auto cut = [&](const HexDumpSpan& span) {
+        return lines.at(span.line).substr(span.first_column, span.end_column - span.first_column);
+    };
+    EXPECT_EQ(cut(spans[0]), "47 48  49 4a");
+    EXPECT_EQ(cut(spans[1]), "GHIJ");
+}
+
+TEST(HexDumpSpans, RangeIsClippedToTheData) {
+    const HexDumpLayout layout = hex_dump_layout(32);
+    const std::vector<HexDumpSpan> expected{
+        {1, layout.hex_column(14), layout.hex_column(15) + 2},
+        {1, layout.ascii_column(14), layout.ascii_column(15) + 1},
+    };
+    EXPECT_EQ(hex_dump_spans(32, 30, 10), expected);
+    EXPECT_TRUE(hex_dump_spans(32, 32, 1).empty());
+    constexpr auto huge = std::numeric_limits<std::size_t>::max();
+    EXPECT_TRUE(hex_dump_spans(32, huge, huge).empty());
+    EXPECT_EQ(hex_dump_spans(32, 30, huge), expected);
 }
