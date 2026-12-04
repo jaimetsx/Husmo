@@ -39,6 +39,8 @@ qt_add_executable(husmo-gui WIN32
     src/capture_worker.hpp
     src/elevation.cpp
     src/elevation.hpp
+    src/hex_view.cpp
+    src/hex_view.hpp
     src/language.cpp
     src/language.hpp
     src/main.cpp

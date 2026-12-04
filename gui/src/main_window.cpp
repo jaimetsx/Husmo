@@ -1,7 +1,9 @@
 #include "main_window.hpp"
 
 #include "capture_worker.hpp"
+#include "hex_view.hpp"
 #include "language.hpp"
+#include "packet_detail_model.hpp"
 #include "packet_table_model.hpp"
 
 #include "husmo/version.hpp"
@@ -19,14 +21,17 @@
 #include <QMessageBox>
 #include <QScrollBar>
 #include <QSettings>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTableView>
 #include <QThread>
 #include <QToolBar>
+#include <QTreeView>
 
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace husmo::gui {
 
@@ -52,11 +57,12 @@ MainWindow::MainWindow(LanguageSwitcher& languages, QWidget* parent)
     resize(1150, 680);
     model_ = new PacketTableModel(this);
     model_->setLanguage(languages_.current());
+    detail_ = new PacketDetailModel(this);
 
     createActions();
     createMenus();
     createToolBar();
-    createTable();
+    createViews();
     statusLabel_ = new QLabel(this);
     statusBar()->addWidget(statusLabel_, 1);
 
@@ -146,7 +152,7 @@ void MainWindow::createToolBar() {
     toolBar_->addAction(clearAction_);
 }
 
-void MainWindow::createTable() {
+void MainWindow::createViews() {
     table_ = new QTableView(this);
     table_->setModel(model_);
     table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -173,7 +179,56 @@ void MainWindow::createTable() {
         header->resizeSection(column, characters * character);
     }
 
-    setCentralWidget(table_);
+    // Per-layer tree of the selected packet.
+    detailView_ = new QTreeView(this);
+    detailView_->setModel(detail_);
+    detailView_->setHeaderHidden(true);
+    detailView_->setUniformRowHeights(true);
+    detailView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+
+    hexView_ = new HexView(this);
+
+    // Packets on top, then the selected packet's layers, then its bytes.
+    auto* splitter = new QSplitter(Qt::Vertical, this);
+    splitter->addWidget(table_);
+    splitter->addWidget(detailView_);
+    splitter->addWidget(hexView_);
+    splitter->setStretchFactor(0, 3);
+    splitter->setStretchFactor(1, 2);
+    splitter->setStretchFactor(2, 2);
+    splitter->setChildrenCollapsible(false);
+    setCentralWidget(splitter);
+
+    connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+            &MainWindow::showPacket);
+    connect(detailView_->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            &MainWindow::highlightField);
+    // Clearing the table (or starting a new capture) leaves nothing to show.
+    connect(model_, &QAbstractItemModel::modelReset, this, &MainWindow::clearDetail);
+}
+
+void MainWindow::showPacket(const QModelIndex& current) {
+    const PacketRecord* record = current.isValid() ? model_->record(current.row()) : nullptr;
+    if (record == nullptr) {
+        clearDetail();
+        return;
+    }
+    detail_->setPacket(record->data, languages_.current());
+    hexView_->setData(record->data);
+}
+
+void MainWindow::highlightField(const QModelIndex& current) {
+    if (!current.isValid()) {
+        hexView_->highlight(0, 0);
+        return;
+    }
+    hexView_->highlight(current.data(PacketDetailModel::ByteOffsetRole).toULongLong(),
+                        current.data(PacketDetailModel::ByteLengthRole).toULongLong());
+}
+
+void MainWindow::clearDetail() {
+    detail_->clearPacket();
+    hexView_->clearData();
 }
 
 void MainWindow::retranslateUi() {
@@ -209,6 +264,18 @@ void MainWindow::setLanguage(Language language) {
     // come from husmo's core and are rebuilt by the model.
     languages_.apply(language);
     model_->setLanguage(language);
+
+    // Rebuilding the tree collapses it; reopen the layers that were open.
+    std::vector<int> expanded;
+    for (int row = 0; row < detail_->rowCount(); ++row) {
+        if (detailView_->isExpanded(detail_->index(row, 0))) {
+            expanded.push_back(row);
+        }
+    }
+    detail_->setLanguage(language);
+    for (const int row : expanded) {
+        detailView_->expand(detail_->index(row, 0));
+    }
 }
 
 void MainWindow::changeEvent(QEvent* event) {
