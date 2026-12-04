@@ -1,5 +1,8 @@
 add_library(husmo_core STATIC
+    src/decoder.cpp
     src/ethernet.cpp
+    src/format.cpp
+    src/i18n.cpp
     src/icmp.cpp
     src/ipv4.cpp
     src/tcp.cpp

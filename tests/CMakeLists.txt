@@ -14,13 +14,18 @@ include(GoogleTest)
 
 add_executable(husmo_core_tests
     byte_reader_test.cpp
+    decoder_test.cpp
     ethernet_test.cpp
+    format_test.cpp
+    i18n_test.cpp
     icmp_test.cpp
     ipv4_test.cpp
+    robustness_test.cpp
     tcp_test.cpp
     udp_test.cpp
     version_test.cpp
 )
+target_include_directories(husmo_core_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(husmo_core_tests PRIVATE husmo::core GTest::gtest_main)
 husmo_set_target_options(husmo_core_tests)
 
