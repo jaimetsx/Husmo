@@ -5,7 +5,9 @@
 #include "husmo/packet.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace husmo {
 
@@ -15,6 +17,20 @@ struct FormatOptions {
     const std::chrono::time_zone* time_zone = nullptr;
 };
 
+// The summary of one packet, field by field, ready to display.
+struct SummaryFields {
+    std::string time;         // "HH:MM:SS.ffffff"
+    std::string protocol;     // see protocol_name()
+    std::string source;       // address[:port], or MAC for non-IPv4 frames; may be empty
+    std::string destination;
+    std::size_t length = 0;   // bytes on the wire
+    std::vector<std::string> details;  // TCP flags, ICMP type, problems found
+    bool malformed = false;
+};
+
+[[nodiscard]] SummaryFields summarize(const PacketRecord& record, const DecodedPacket& packet,
+                                      const FormatOptions& options);
+
 // "HH:MM:SS.ffffff" in the given zone (nullptr means UTC).
 [[nodiscard]] std::string format_time_of_day(const Timestamp& timestamp,
                                              const std::chrono::time_zone* zone);
@@ -23,7 +39,8 @@ struct FormatOptions {
 // "ARP", "IPv6", or the EtherType in hex for anything else.
 [[nodiscard]] std::string protocol_name(const DecodedPacket& packet);
 
-// One line per packet: time, protocol, addresses and ports, size, details.
+// summarize() as a single line: time, protocol, addresses and ports, size,
+// details.
 [[nodiscard]] std::string format_summary(const PacketRecord& record, const DecodedPacket& packet,
                                          const FormatOptions& options);
 

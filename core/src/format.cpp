@@ -47,26 +47,25 @@ template <typename... Args>
     return description;
 }
 
-[[nodiscard]] std::string endpoints(const DecodedPacket& packet) {
+// Sets source and destination: IPv4 address (plus port for TCP/UDP), or the
+// MAC address for frames that are not IPv4.
+void set_endpoints(const DecodedPacket& packet, SummaryFields& fields) {
     if (packet.ipv4) {
-        std::string source = to_string(packet.ipv4->source);
-        std::string destination = to_string(packet.ipv4->destination);
+        fields.source = to_string(packet.ipv4->source);
+        fields.destination = to_string(packet.ipv4->destination);
         const auto add_ports = [&](std::uint16_t source_port, std::uint16_t destination_port) {
-            source += std::format(":{}", source_port);
-            destination += std::format(":{}", destination_port);
+            fields.source += std::format(":{}", source_port);
+            fields.destination += std::format(":{}", destination_port);
         };
         if (const auto* tcp = std::get_if<TcpHeader>(&packet.transport)) {
             add_ports(tcp->source_port, tcp->destination_port);
         } else if (const auto* udp = std::get_if<UdpHeader>(&packet.transport)) {
             add_ports(udp->source_port, udp->destination_port);
         }
-        return std::format("{} -> {}", source, destination);
+    } else if (packet.ethernet) {
+        fields.source = to_string(packet.ethernet->source);
+        fields.destination = to_string(packet.ethernet->destination);
     }
-    if (packet.ethernet) {
-        return std::format("{} -> {}", to_string(packet.ethernet->source),
-                           to_string(packet.ethernet->destination));
-    }
-    return {};
 }
 
 [[nodiscard]] std::vector<std::string> details(const PacketRecord& record,
@@ -146,19 +145,33 @@ std::string protocol_name(const DecodedPacket& packet) {
     return "?";
 }
 
+SummaryFields summarize(const PacketRecord& record, const DecodedPacket& packet,
+                        const FormatOptions& options) {
+    SummaryFields fields;
+    fields.time = format_time_of_day(record.timestamp, options.time_zone);
+    fields.protocol = protocol_name(packet);
+    set_endpoints(packet, fields);
+    fields.length = std::max<std::size_t>(record.original_length, record.data.size());
+    fields.details = details(record, packet, options.language);
+    fields.malformed = packet.failure.has_value();
+    return fields;
+}
+
 std::string format_summary(const PacketRecord& record, const DecodedPacket& packet,
                            const FormatOptions& options) {
-    const std::size_t size = std::max<std::size_t>(record.original_length, record.data.size());
+    const SummaryFields fields = summarize(record, packet, options);
 
+    std::string endpoints;
+    if (!fields.source.empty()) {
+        endpoints = std::format("{} -> {}", fields.source, fields.destination);
+    }
     std::string notes;
-    for (const std::string& note : details(record, packet, options.language)) {
+    for (const std::string& note : fields.details) {
         notes += std::format(" [{}]", note);
     }
 
-    return std::format("{}  {:<6} {:<46} {:>6} {}{}",
-                       format_time_of_day(record.timestamp, options.time_zone),
-                       protocol_name(packet), endpoints(packet), size,
-                       text(Text::Bytes, options.language), notes);
+    return std::format("{}  {:<6} {:<46} {:>6} {}{}", fields.time, fields.protocol, endpoints,
+                       fields.length, text(Text::Bytes, options.language), notes);
 }
 
 }  // namespace husmo

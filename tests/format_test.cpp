@@ -91,6 +91,30 @@ TEST(Format, TruncatedPacketIsMarked) {
     EXPECT_NE(line.find("[truncado]"), std::string::npos);
 }
 
+TEST(Format, SummarizeSplitsFields) {
+    const PacketRecord record =
+        make_record(tcp_frame({}, {.flags = tcp_flag::syn | tcp_flag::ack}), sample_time);
+    const SummaryFields fields = summarize(record, decode_ethernet(record.data), {});
+    EXPECT_EQ(fields.time, "03:04:05.678901");
+    EXPECT_EQ(fields.protocol, "TCP");
+    EXPECT_EQ(fields.source, "192.168.1.10:51234");
+    EXPECT_EQ(fields.destination, "93.184.216.34:443");
+    EXPECT_EQ(fields.length, 54u);
+    EXPECT_EQ(fields.details, std::vector<std::string>{"SYN, ACK"});
+    EXPECT_FALSE(fields.malformed);
+}
+
+TEST(Format, SummarizeMarksMalformedAndTranslatesDetails) {
+    const Bytes frame(10, 0xff);  // not even a full Ethernet header
+    const PacketRecord record = make_record(frame, sample_time);
+    const SummaryFields fields =
+        summarize(record, decode_ethernet(record.data), {.language = Language::Spanish});
+    EXPECT_TRUE(fields.malformed);
+    EXPECT_EQ(fields.protocol, "ETH");
+    EXPECT_TRUE(fields.source.empty());
+    EXPECT_EQ(fields.details, std::vector<std::string>{"Ethernet mal formado: truncado"});
+}
+
 TEST(Format, FragmentAndUnknownProtocol) {
     const std::string fragment = summarize(
         ethernet(ether_type::ipv4, ipv4({.fragment_offset = 185}, ip_protocol::udp, Bytes(8, 0))));
