@@ -13,14 +13,15 @@ constexpr std::array translations{
                 R"(husmo-cli {} - a simple packet analyzer
 
 Usage:
-  husmo-cli list                        List the network interfaces
-  husmo-cli capture <interface> [-c N]  Capture live traffic (Ctrl+C stops)
-  husmo-cli read <file.pcap> [-c N]     Show the packets of a capture file
+  husmo-cli list                             List the network interfaces
+  husmo-cli capture <interface> [-c N] [-d]  Capture live traffic (Ctrl+C stops)
+  husmo-cli read <file.pcap> [-c N] [-d]     Show the packets of a capture file
 
 <interface> is the number shown by 'list' or the device name.
 
 Options:
   -c, --count N   Stop after N packets
+  -d, --detail    Show every layer and a hex dump of each packet
   --lang en|es    Language of the output (default: the system language)
   -h, --help      Show this help
   -V, --version   Show the version
@@ -28,14 +29,15 @@ Options:
                 R"(husmo-cli {} - un analizador de paquetes sencillo
 
 Uso:
-  husmo-cli list                        Lista las interfaces de red
-  husmo-cli capture <interfaz> [-c N]   Captura tráfico en vivo (Ctrl+C para)
-  husmo-cli read <fichero.pcap> [-c N]  Muestra los paquetes de un fichero
+  husmo-cli list                              Lista las interfaces de red
+  husmo-cli capture <interfaz> [-c N] [-d]    Captura tráfico en vivo (Ctrl+C para)
+  husmo-cli read <fichero.pcap> [-c N] [-d]   Muestra los paquetes de un fichero
 
 <interfaz> es el número que muestra 'list' o el nombre del dispositivo.
 
 Opciones:
   -c, --count N   Para tras N paquetes
+  -d, --detail    Muestra cada capa y un volcado hexadecimal de cada paquete
   --lang en|es    Idioma de la salida (por defecto: el del sistema)
   -h, --help      Muestra esta ayuda
   -V, --version   Muestra la versión

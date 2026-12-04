@@ -15,8 +15,10 @@ include(GoogleTest)
 add_executable(husmo_core_tests
     byte_reader_test.cpp
     decoder_test.cpp
+    detail_test.cpp
     ethernet_test.cpp
     format_test.cpp
+    hex_dump_test.cpp
     i18n_test.cpp
     icmp_test.cpp
     ipv4_test.cpp
@@ -50,6 +52,7 @@ gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST)
 if(HUSMO_BUILD_GUI)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(husmo_gui_tests
+        packet_detail_model_test.cpp
         packet_table_model_test.cpp
     )
     target_include_directories(husmo_gui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,14 @@ struct SummaryFields {
 
 [[nodiscard]] SummaryFields summarize(const PacketRecord& record, const DecodedPacket& packet,
                                       const FormatOptions& options);
+
+// Reason a header could not be parsed, e.g. "invalid header length".
+[[nodiscard]] std::string_view parse_error_text(ParseError error, Language language) noexcept;
+
+// Name of an ICMP message type, e.g. "echo request"; unknown types show their
+// type and code numbers.
+[[nodiscard]] std::string icmp_type_description(std::uint8_t type, std::uint8_t code,
+                                                 Language language);
 
 // "HH:MM:SS.ffffff" in the given zone (nullptr means UTC).
 [[nodiscard]] std::string format_time_of_day(const Timestamp& timestamp,

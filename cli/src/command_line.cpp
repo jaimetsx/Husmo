@@ -81,6 +81,8 @@ Result<Options, ArgumentProblem> parse_command_line(std::span<const std::string>
             if (!options.count) {
                 return problem(ArgumentError::InvalidCount, *value);
             }
+        } else if (name == "-d" || name == "--detail") {
+            options.detail = true;
         } else if (argument.size() > 1 && argument.starts_with('-')) {
             return problem(ArgumentError::UnknownOption, argument);
         } else {

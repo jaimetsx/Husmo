@@ -3,7 +3,9 @@
 
 #include "husmo/capture.hpp"
 #include "husmo/decoder.hpp"
+#include "husmo/detail.hpp"
 #include "husmo/format.hpp"
+#include "husmo/hex_dump.hpp"
 #include "husmo/pcap_file.hpp"
 #include "husmo/version.hpp"
 
@@ -104,7 +106,7 @@ void print_error(std::string_view text) {
 // Decodes, prints and counts packets.
 class PacketPrinter {
 public:
-    explicit PacketPrinter(const FormatOptions& options) : options_(options) {}
+    PacketPrinter(const FormatOptions& options, bool detail) : options_(options), detail_(detail) {}
 
     void print(const PacketRecord& record) {
         const DecodedPacket packet = decode_ethernet(record.data);
@@ -113,11 +115,14 @@ public:
             ++malformed_;
         }
         print_line(stdout, format_summary(record, packet, options_));
+        if (detail_) {
+            print_detail(record);
+        }
     }
 
     [[nodiscard]] std::uint64_t packets() const noexcept { return packets_; }
 
-    // Goes to stderr so that stdout holds exactly one line per packet.
+    // Goes to stderr so that stdout holds only the packets.
     void print_summary() const {
         std::fflush(stdout);
         print_line(stderr, cli::format_message(Message::Summary, options_.language, packets_,
@@ -125,7 +130,20 @@ public:
     }
 
 private:
+    // Every layer indented under the summary line, then the bytes, then a
+    // blank line before the next packet.
+    void print_detail(const PacketRecord& record) const {
+        for (const std::string& line : detail_lines(dissect(record.data, options_.language))) {
+            print_line(stdout, "    " + line);
+        }
+        for (const std::string& line : hex_dump(record.data)) {
+            print_line(stdout, "    " + line);
+        }
+        print_line(stdout, "");
+    }
+
     FormatOptions options_;
+    bool detail_ = false;
     std::uint64_t packets_ = 0;
     std::uint64_t malformed_ = 0;
 };
@@ -298,7 +316,7 @@ int run_capture(const cli::Options& options, const FormatOptions& format) {
     }
 
     print_line(stderr, cli::format_message(Message::CapturingOn, language, name));
-    PacketPrinter printer(format);
+    PacketPrinter printer(format, options.detail);
     int status = exit_success;
     while (!stop_requested && !reached(options.count, printer.packets())) {
         auto next = capture->next();
@@ -322,7 +340,7 @@ int run_read(const cli::Options& options, const FormatOptions& format) {
         return report_file_error(reader.error(), options.file, 0, language);
     }
 
-    PacketPrinter printer(format);
+    PacketPrinter printer(format, options.detail);
     int status = exit_success;
     while (!stop_requested && !reached(options.count, printer.packets())) {
         auto next = reader->next();

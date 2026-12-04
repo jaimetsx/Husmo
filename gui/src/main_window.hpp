@@ -17,11 +17,14 @@ class QMenu;
 class QTableView;
 class QThread;
 class QToolBar;
+class QTreeView;
 
 namespace husmo::gui {
 
 class CaptureWorker;
+class HexView;
 class LanguageSwitcher;
+class PacketDetailModel;
 class PacketTableModel;
 
 class MainWindow : public QMainWindow {
@@ -42,6 +45,8 @@ private slots:
     void stopCapture();
     void clearPackets();
     void showAbout();
+    void showPacket(const QModelIndex& current);
+    void highlightField(const QModelIndex& current);
 
     void onCaptureStarted();
     void onPacketsCaptured(std::vector<husmo::PacketRecord> packets);
@@ -54,7 +59,8 @@ private:
     void createActions();
     void createMenus();
     void createToolBar();
-    void createTable();
+    void createViews();
+    void clearDetail();
     void retranslateUi();
     void setLanguage(Language language);
     void setState(State state);
@@ -65,6 +71,9 @@ private:
     LanguageSwitcher& languages_;
     PacketTableModel* model_ = nullptr;
     QTableView* table_ = nullptr;
+    PacketDetailModel* detail_ = nullptr;
+    QTreeView* detailView_ = nullptr;
+    HexView* hexView_ = nullptr;
     QComboBox* interfaces_ = nullptr;
     QLabel* interfaceLabel_ = nullptr;
     QLabel* statusLabel_ = nullptr;

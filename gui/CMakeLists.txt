@@ -25,6 +25,8 @@ endfunction()
 
 # Everything that does not need widgets, so it can be tested without a window.
 qt_add_library(husmo_gui_model STATIC
+    src/packet_detail_model.cpp
+    src/packet_detail_model.hpp
     src/packet_table_model.cpp
     src/packet_table_model.hpp
 )
@@ -37,6 +39,8 @@ qt_add_executable(husmo-gui WIN32
     src/capture_worker.hpp
     src/elevation.cpp
     src/elevation.hpp
+    src/hex_view.cpp
+    src/hex_view.hpp
     src/language.cpp
     src/language.hpp
     src/main.cpp

@@ -125,6 +125,13 @@ void PacketTableModel::setTimeZone(const std::chrono::time_zone* zone) {
     refreshAllRows();
 }
 
+const PacketRecord* PacketTableModel::record(int row) const noexcept {
+    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
+        return nullptr;
+    }
+    return &rows_[static_cast<std::size_t>(row)].record;
+}
+
 void PacketTableModel::fillText(Row& row) const {
     const SummaryFields fields = summarize(row.record, row.decoded, options_);
     QStringList details;

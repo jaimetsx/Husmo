@@ -16,6 +16,9 @@ No.  Time             Protocol  Source              Destination         Length  
 - **Window (husmo-gui)**: pick a network interface, start and stop the
   capture, and watch packets arrive in a table that follows new traffic.
   Malformed packets are highlighted; a status bar counts packets.
+- **Packet detail**: selecting a packet shows its layers and fields as a tree
+  (Ethernet, IPv4, TCP/UDP/ICMP, data and padding) and its bytes as a hex
+  dump. Selecting a layer or field highlights the bytes it came from.
 - **English and Spanish**: the *Language / Idioma* menu switches instantly,
   without restarting, and remembers the choice. The first start follows the
   Windows display language.
@@ -25,9 +28,10 @@ No.  Time             Protocol  Source              Destination         Length  
 - Never runs as administrator: it refuses to start elevated. Npcap lets normal
   users capture.
 - **Command line (husmo-cli)**: lists interfaces, captures and reads `.pcap`
-  files, printing one line per packet.
+  files, printing one line per packet, or every layer and a hex dump with
+  `--detail`.
 
-Not yet: per-layer detail and hex view, IPv6 decoding, capture filters, and
+Not yet: IPv6 decoding, capture filters, and
 opening or saving files from the window (see the roadmap below).
 
 ## Requirements
@@ -103,18 +107,20 @@ come from the core library, which has its own English and Spanish tables.
 ## Command-line tool
 
 ```
-husmo-cli list                        List the network interfaces
-husmo-cli capture <interface> [-c N]  Capture live traffic (Ctrl+C stops)
-husmo-cli read <file.pcap> [-c N]     Show the packets of a capture file
+husmo-cli list                             List the network interfaces
+husmo-cli capture <interface> [-c N] [-d]  Capture live traffic (Ctrl+C stops)
+husmo-cli read <file.pcap> [-c N] [-d]     Show the packets of a capture file
 
 Options:
   -c, --count N   Stop after N packets
+  -d, --detail    Show every layer and a hex dump of each packet
   --lang en|es    Language of the output (default: the system language)
 ```
 
 `<interface>` is the number printed by `list`, the device name or the Windows
 name (`Ethernet`, `Wi-Fi`). Packet lines go to standard output and the final
-summary to standard error. To try it without real traffic, generate a
+summary to standard error. With `--detail`, each packet line is followed by
+its layers and fields and a hex dump. To try it without real traffic, generate a
 synthetic capture:
 
 ```powershell
@@ -125,9 +131,11 @@ synthetic capture:
 ## Project layout
 
 ```
-core/      husmo_core: parsers, decoder, formatting, pcap files. No Qt, no Npcap.
+core/      husmo_core: parsers, decoder, per-layer detail, hex dump, formatting,
+           pcap files. No Qt, no Npcap.
 capture/   husmo_capture: interface listing and live capture through Npcap.
-gui/       husmo-gui: Qt window, capture thread, table model, translations.
+gui/       husmo-gui: Qt window, capture thread, packet and detail models, hex
+           view, translations.
 cli/       husmo-cli: argument parsing, messages and the program itself.
 tests/     GoogleTest suites, synthetic packet builder and sample generator.
 ```
@@ -141,7 +149,7 @@ corrupted frames, and CI runs them under AddressSanitizer.
 
 - [x] v0.1 core and command line
 - [x] v0.2 Qt window with interface selector, start and stop, English/Spanish
-- [ ] v0.3 per-layer detail and hex view
+- [x] v0.3 per-layer detail and hex view
 - [ ] v0.4 multiple interfaces and BPF filters
 - [ ] v0.5 open and save `.pcap` from the window
 

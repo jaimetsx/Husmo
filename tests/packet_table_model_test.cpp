@@ -111,3 +111,12 @@ TEST_F(PacketTableModelTest, InvalidIndexesReturnNothing) {
     EXPECT_FALSE(model_.data(QModelIndex(), Qt::DisplayRole).isValid());
     EXPECT_FALSE(model_.headerData(0, Qt::Vertical, Qt::DisplayRole).isValid());
 }
+
+TEST_F(PacketTableModelTest, RecordGivesTheCapturedBytesOfARow) {
+    const auto records = sample_records();
+    model_.append(sample_records());
+    ASSERT_NE(model_.record(1), nullptr);
+    EXPECT_EQ(model_.record(1)->data, records[1].data);
+    EXPECT_EQ(model_.record(-1), nullptr);
+    EXPECT_EQ(model_.record(3), nullptr);
+}

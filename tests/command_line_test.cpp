@@ -45,6 +45,23 @@ TEST(CommandLine, CaptureWithCountAndLanguageInAnyOrder) {
     EXPECT_EQ(options->language, Language::Spanish);
 }
 
+TEST(CommandLine, DetailIsOffByDefault) {
+    const auto options = parse({"read", "a.pcap"});
+    ASSERT_TRUE(options);
+    EXPECT_FALSE(options->detail);
+}
+
+TEST(CommandLine, DetailFlagInAnyPosition) {
+    for (const std::string flag : {"-d", "--detail"}) {
+        const auto before = parse({flag, "read", "a.pcap"});
+        ASSERT_TRUE(before) << flag;
+        EXPECT_TRUE(before->detail) << flag;
+        const auto after = parse({"capture", "1", flag});
+        ASSERT_TRUE(after) << flag;
+        EXPECT_TRUE(after->detail) << flag;
+    }
+}
+
 TEST(CommandLine, ReadKeepsUtf8Path) {
     const auto options = parse({"--lang", "en", "read", "capturas\\año.pcap"});
     ASSERT_TRUE(options);

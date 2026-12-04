@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace husmo {
@@ -69,9 +71,51 @@ enum class Text {
     IcmpTimeExceeded,
     IcmpParameterProblem,
     IcmpOther,               // {} = type, {} = code
+    // Per-layer detail (see detail.hpp). Layers take source and destination.
+    LayerEthernet,
+    LayerIpv4,
+    LayerTcp,
+    LayerUdp,
+    LayerIcmp,
+    FieldDestination,
+    FieldSource,
+    FieldEtherType,
+    FieldVlanId,
+    FieldVersion,
+    FieldHeaderLength,
+    FieldDscpEcn,
+    FieldTotalLength,
+    FieldTotalLengthFromCapture,
+    FieldIdentification,     // {} = hex value, {} = decimal value
+    FieldIpFlags,
+    FieldFragmentOffset,
+    FieldTtl,
+    FieldProtocol,
+    FieldChecksum,
+    FieldOptions,
+    FieldSourcePort,
+    FieldDestinationPort,
+    FieldSequenceNumber,
+    FieldAcknowledgmentNumber,
+    FieldTcpFlags,           // {} = value, {} = flag names
+    FieldWindow,
+    FieldUrgentPointer,
+    FieldUdpLength,
+    FieldIcmpType,           // {} = type, {} = description
+    FieldIcmpCode,
+    FieldIdentifier,
+    FieldData,
+    FieldPadding,
+    FlagsNone,
     Count_,                  // number of entries; keep last
 };
 
 [[nodiscard]] std::string_view text(Text id, Language language) noexcept;
+
+// text() with its {} placeholders filled in.
+template <typename... Args>
+[[nodiscard]] std::string translate(Text id, Language language, const Args&... args) {
+    return std::vformat(text(id, language), std::make_format_args(args...));
+}
 
 }  // namespace husmo
