@@ -20,6 +20,9 @@ jobs:
       # it is never stored in the repository.
       NPCAP_SDK_URL: https://npcap.com/dist/npcap-sdk-1.17.zip
       NPCAP_SDK_SHA256: AB7E1A6CB8D07427E0071EC11BE380BD9D2BB19AE6AB3F5EDE0698C301638258
+      # Qt for the GUI, installed with aqtinstall and cached between runs.
+      QT_VERSION: 6.12.1
+      QT_ARCH: win64_msvc2022_64
 
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +37,30 @@ jobs:
           if ($hash -ne $env:NPCAP_SDK_SHA256) { throw "Npcap SDK hash mismatch: $hash" }
           Expand-Archive $zip -DestinationPath $dir
           "NPCAP_SDK_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Cache Qt
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-${{ env.QT_VERSION }}-${{ env.QT_ARCH }}-v1
+
+      - name: Install Qt
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "aqtinstall>=3.1,<4"
+          python -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_ARCH `
+            --outputdir (Join-Path $env:RUNNER_TEMP 'Qt')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Point CMake at Qt
+        shell: pwsh
+        run: |
+          $qt = Get-ChildItem (Join-Path $env:RUNNER_TEMP "Qt\$env:QT_VERSION") -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'lib\cmake\Qt6') } | Select-Object -First 1
+          if (-not $qt) { throw 'Qt installation not found' }
+          "QT_ROOT_DIR=$($qt.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure, build and test
         shell: pwsh

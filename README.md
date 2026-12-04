@@ -1,39 +1,48 @@
 # husmo
 
 A simple packet analyzer for Windows, in the spirit of a (much) smaller
-Wireshark. Version 0.1 is a command-line tool; a Qt GUI comes next.
+Wireshark. It has a Qt window in English and Spanish, and a command-line tool
+built on the same core.
 
 ```
-01:00:00.003750  TCP    192.168.1.10:51234 -> 93.184.216.34:443            54 bytes [SYN]
-01:00:00.005000  TCP    93.184.216.34:443 -> 192.168.1.10:51234            54 bytes [SYN, ACK]
-01:00:00.008750  ICMP   192.168.1.10 -> 93.184.216.34                      74 bytes [echo request id=1 seq=1]
-01:00:00.015000  TCP    192.168.1.10 -> 93.184.216.34                      54 bytes [malformed TCP: invalid header length]
+No.  Time             Protocol  Source              Destination         Length  Info
+1    22:36:56.963866  TCP       192.168.1.10:51234  93.184.216.34:443   54      SYN
+2    22:36:56.967342  TCP       93.184.216.34:443   192.168.1.10:51234  54      SYN, ACK
+3    22:36:57.061113  ICMP      192.168.1.10        93.184.216.34       74      echo request id=1 seq=1
 ```
 
-## Features (v0.1)
+## Features
 
-- List network interfaces with their Windows name, description and IPv4 addresses.
-- Capture live traffic on one interface; Ctrl+C stops cleanly.
-- Read classic `.pcap` files (microsecond and nanosecond, either byte order).
-- Decode Ethernet (with 802.1Q VLAN tags), IPv4, TCP, UDP and ICMP.
-- One line per packet: time, protocol, addresses and ports, size and details.
+- **Window (husmo-gui)**: pick a network interface, start and stop the
+  capture, and watch packets arrive in a table that follows new traffic.
+  Malformed packets are highlighted; a status bar counts packets.
+- **English and Spanish**: the *Language / Idioma* menu switches instantly,
+  without restarting, and remembers the choice. The first start follows the
+  Windows display language.
+- Decodes Ethernet (with 802.1Q VLAN tags), IPv4, TCP, UDP and ICMP, including
+  oversized outgoing segments produced by TCP segmentation offload.
 - Unsupported and malformed packets are reported, never fatal.
-- Output in English or Spanish (`--lang en|es`; defaults to the system language).
+- Never runs as administrator: it refuses to start elevated. Npcap lets normal
+  users capture.
+- **Command line (husmo-cli)**: lists interfaces, captures and reads `.pcap`
+  files, printing one line per packet.
 
-Not yet: IPv6 decoding, pcapng, non-Ethernet link types (the Npcap loopback
-adapter), capture filters.
+Not yet: per-layer detail and hex view, IPv6 decoding, capture filters, and
+opening or saving files from the window (see the roadmap below).
 
 ## Requirements
 
 - Windows 10 or 11, x64.
 - Visual Studio 2022 or later with the **Desktop development with C++**
   workload (MSVC, CMake and Ninja are included).
+- [Qt](https://www.qt.io/download-qt-installer-oss) 6.7 or later for MSVC
+  x64, with the Qt Linguist tools (default location:
+  `C:\Qt\6.12.1\msvc2022_64`). Only needed for the window.
 - [Npcap SDK](https://npcap.com/#download) 1.17, unpacked anywhere
   (default location: `C:\npcap-sdk-1.17`). Needed to build.
 - [Npcap](https://npcap.com/#download) installed, to list interfaces and
-  capture. Reading `.pcap` files works without it. Install it **without**
-  "Restrict Npcap driver's access to Administrators only" to capture as a
-  normal user.
+  capture. Install it **without** "Restrict Npcap driver's access to
+  Administrators only" to capture as a normal user.
 
 GoogleTest 1.17 is downloaded automatically by CMake into the build folder.
 
@@ -43,7 +52,8 @@ GoogleTest 1.17 is downloaded automatically by CMake into the build folder.
 
 Open the folder (**File > Open > Folder**). Visual Studio reads
 `CMakePresets.json`: pick a preset (Debug, Release or Debug +
-AddressSanitizer) in the toolbar and build.
+AddressSanitizer) in the toolbar, then choose **husmo-gui.exe** as the startup
+item and run it.
 
 ### Command line
 
@@ -53,16 +63,44 @@ From a **Developer PowerShell for VS**:
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
+.\build\debug\gui\husmo-gui.exe
 ```
 
 Presets: `debug`, `release` and `asan` (debug build with AddressSanitizer).
-The output goes to `build/<preset>/`.
+The output goes to `build/<preset>/`. After each build, `windeployqt` copies
+the Qt libraries next to `husmo-gui.exe`, so it also starts with a double
+click.
 
-If the Npcap SDK is somewhere else, set the `NPCAP_SDK_DIR` environment
-variable or pass `-DNPCAP_SDK_DIR=<path>` when configuring. For a permanent
-local override, create a `CMakeUserPresets.json` (ignored by git).
+If Qt or the Npcap SDK are somewhere else, set the `QT_ROOT_DIR` or
+`NPCAP_SDK_DIR` environment variables, or pass `-DHUSMO_QT_DIR=<path>` and
+`-DNPCAP_SDK_DIR=<path>` when configuring. For a permanent local override,
+create a `CMakeUserPresets.json` (ignored by git). To build without the
+window, pass `-DHUSMO_BUILD_GUI=OFF`.
 
-## Usage
+## Using the window
+
+1. Choose the interface in **Interface** (your Ethernet or Wi-Fi adapter shows
+   its IPv4 address next to the name).
+2. Press **Start** (F5). Packets appear as they arrive; scroll up to stop
+   following new ones, scroll to the bottom to follow again.
+3. Press **Stop** (F6). **Clear** empties the table.
+4. Switch the language at any time in **Language** / **Idioma**.
+
+## Translations
+
+Window texts are marked with `tr()` in the code. The Spanish catalog is
+`gui/translations/husmo_es.ts`:
+
+```powershell
+cmake --build --preset debug --target update_translations   # add new texts to the .ts
+linguist gui\translations\husmo_es.ts                       # translate them
+```
+
+The build compiles the catalog into the executable, and a test fails while
+any text is left untranslated. Packet descriptions (such as "echo request")
+come from the core library, which has its own English and Spanish tables.
+
+## Command-line tool
 
 ```
 husmo-cli list                        List the network interfaces
@@ -72,21 +110,12 @@ husmo-cli read <file.pcap> [-c N]     Show the packets of a capture file
 Options:
   -c, --count N   Stop after N packets
   --lang en|es    Language of the output (default: the system language)
-  -h, --help      Show this help
-  -V, --version   Show the version
 ```
 
-`<interface>` is the number printed by `list`, the device name
-(`\Device\NPF_{...}`) or the Windows name (`Ethernet`, `Wi-Fi`).
-
-Packet lines go to standard output and the final summary to standard error,
-so the output can be redirected or piped cleanly. Exit codes: 0 success,
-1 runtime error, 2 invalid arguments.
-
-### Trying it without real traffic
-
-The build includes `husmo-make-sample`, which writes a synthetic capture with
-one packet of each kind husmo displays:
+`<interface>` is the number printed by `list`, the device name or the Windows
+name (`Ethernet`, `Wi-Fi`). Packet lines go to standard output and the final
+summary to standard error. To try it without real traffic, generate a
+synthetic capture:
 
 ```powershell
 .\build\debug\tests\husmo-make-sample.exe sample.pcap
@@ -98,14 +127,23 @@ one packet of each kind husmo displays:
 ```
 core/      husmo_core: parsers, decoder, formatting, pcap files. No Qt, no Npcap.
 capture/   husmo_capture: interface listing and live capture through Npcap.
+gui/       husmo-gui: Qt window, capture thread, table model, translations.
 cli/       husmo-cli: argument parsing, messages and the program itself.
 tests/     GoogleTest suites, synthetic packet builder and sample generator.
 ```
 
 Every packet is treated as untrusted input: parsers read through a
 bounds-checked `ByteReader` and report malformed data as values, without
-exceptions. The test suite includes truncated and invalid packets plus
-randomly corrupted frames, and CI runs it under AddressSanitizer.
+exceptions. The tests include truncated and invalid packets plus randomly
+corrupted frames, and CI runs them under AddressSanitizer.
+
+## Roadmap
+
+- [x] v0.1 core and command line
+- [x] v0.2 Qt window with interface selector, start and stop, English/Spanish
+- [ ] v0.3 per-layer detail and hex view
+- [ ] v0.4 multiple interfaces and BPF filters
+- [ ] v0.5 open and save `.pcap` from the window
 
 ## License
 
