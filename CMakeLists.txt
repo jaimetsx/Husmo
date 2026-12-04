@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(HUSMO_BUILD_TESTS "Build the unit tests" ON)
+option(HUSMO_BUILD_GUI "Build the Qt user interface" ON)
 option(HUSMO_ENABLE_ASAN "Build everything with AddressSanitizer" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -19,6 +20,9 @@ include(CompilerOptions)
 add_subdirectory(core)
 add_subdirectory(capture)
 add_subdirectory(cli)
+if(HUSMO_BUILD_GUI)
+    add_subdirectory(gui)
+endif()
 
 if(HUSMO_BUILD_TESTS)
     enable_testing()
