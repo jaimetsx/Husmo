@@ -53,6 +53,10 @@ struct Ipv4Packet {
     ByteSpan payload;
     // total_length declares more bytes than were captured.
     bool truncated = false;
+    // total_length was 0, as Windows writes for outgoing packets captured
+    // before TCP segmentation offload splits them; the payload then runs to
+    // the end of the captured data.
+    bool length_from_capture = false;
 };
 
 inline constexpr std::size_t ipv4_min_header_size = 20;

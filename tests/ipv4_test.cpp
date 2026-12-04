@@ -118,6 +118,20 @@ TEST(Ipv4, RejectsTotalLengthSmallerThanHeader) {
     EXPECT_EQ(packet.error(), ParseError::InvalidTotalLength);
 }
 
+TEST(Ipv4, ZeroTotalLengthMeansSegmentationOffload) {
+    // Outgoing packets captured before the NIC splits them (TCP segmentation
+    // offload) are larger than the MTU and carry a total length of 0.
+    auto data = valid_packet();
+    data[2] = 0x00;
+    data[3] = 0x00;
+    data.insert(data.end(), 3000, 0x11);
+    const auto packet = parse_ipv4(data);
+    ASSERT_TRUE(packet);
+    EXPECT_TRUE(packet->length_from_capture);
+    EXPECT_EQ(packet->payload.size(), 4u + 3000u);
+    EXPECT_FALSE(packet->truncated);
+}
+
 TEST(Ipv4, HeaderOnlyPacketHasEmptyPayload) {
     auto data = valid_packet();
     data[3] = 0x14;  // total length 20

@@ -117,6 +117,16 @@ TEST(Decoder, TruncatedCaptureIsFlagged) {
     EXPECT_FALSE(packet.failure);
 }
 
+TEST(Decoder, SegmentationOffloadPacketIsDecoded) {
+    auto frame = tcp_frame({}, {.flags = tcp_flag::psh | tcp_flag::ack}, Bytes(20000, 0x42));
+    frame[ethernet_header_size + 2] = 0x00;  // IPv4 total length 0
+    frame[ethernet_header_size + 3] = 0x00;
+    const DecodedPacket packet = decode_ethernet(frame);
+    EXPECT_FALSE(packet.failure);
+    EXPECT_TRUE(std::holds_alternative<TcpHeader>(packet.transport));
+    EXPECT_FALSE(packet.truncated);
+}
+
 TEST(Decoder, VlanTaggedIpv4IsDecoded) {
     Bytes frame{0x02, 0, 0, 0, 0, 0x02, 0x02, 0, 0, 0, 0, 0x01, 0x81, 0x00, 0x00, 0x0a, 0x08, 0x00};
     const Bytes ip = ipv4({}, ip_protocol::icmp, icmp_echo(8, 1, 1, {}));

@@ -50,10 +50,20 @@ ParseResult<Ipv4Packet> parse_ipv4(ByteSpan data) noexcept {
     if (header_length > data.size()) {
         return ParseError::Truncated;
     }
+    header.header_length = static_cast<std::uint8_t>(header_length);
+
+    // Windows reports 0 for outgoing packets captured before TCP
+    // segmentation offload; like Wireshark, trust the captured length then.
+    if (total_length == 0) {
+        return Ipv4Packet{
+            .header = header,
+            .payload = data.subspan(header_length),
+            .length_from_capture = true,
+        };
+    }
     if (total_length < header_length) {
         return ParseError::InvalidTotalLength;
     }
-    header.header_length = static_cast<std::uint8_t>(header_length);
 
     const std::size_t end = std::min<std::size_t>(total_length, data.size());
     return Ipv4Packet{
