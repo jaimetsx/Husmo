@@ -1,6 +1,9 @@
 add_library(husmo_core STATIC
     src/ethernet.cpp
+    src/icmp.cpp
     src/ipv4.cpp
+    src/tcp.cpp
+    src/udp.cpp
     src/version.cpp
 )
 add_library(husmo::core ALIAS husmo_core)

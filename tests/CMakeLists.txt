@@ -15,7 +15,10 @@ include(GoogleTest)
 add_executable(husmo_core_tests
     byte_reader_test.cpp
     ethernet_test.cpp
+    icmp_test.cpp
     ipv4_test.cpp
+    tcp_test.cpp
+    udp_test.cpp
     version_test.cpp
 )
 target_link_libraries(husmo_core_tests PRIVATE husmo::core GTest::gtest_main)
