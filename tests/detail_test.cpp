@@ -272,3 +272,20 @@ TEST(Detail, RandomBytesStayWithinTheFrame) {
         expect_within(dissect(frame, Language::English), frame.size());
     }
 }
+
+TEST(DetailLines, IndentChildrenUnderTheirLayer) {
+    const std::vector<DetailNode> nodes{
+        {.text = "Layer A", .children = {{.text = "Field 1"}, {.text = "Field 2"}}},
+        {.text = "Layer B"},
+    };
+    const std::vector<std::string> expected{"Layer A", "    Field 1", "    Field 2", "Layer B"};
+    EXPECT_EQ(detail_lines(nodes), expected);
+}
+
+TEST(DetailLines, DeeperLevelsIndentFurther) {
+    const std::vector<DetailNode> nodes{
+        {.text = "A", .children = {{.text = "B", .children = {{.text = "C"}}}}},
+    };
+    const std::vector<std::string> expected{"A", "    B", "        C"};
+    EXPECT_EQ(detail_lines(nodes), expected);
+}

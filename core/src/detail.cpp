@@ -279,4 +279,17 @@ std::vector<DetailNode> dissect(ByteSpan frame, Language language) {
     return Dissector(frame, language).run();
 }
 
+std::vector<std::string> detail_lines(const std::vector<DetailNode>& nodes) {
+    std::vector<std::string> lines;
+    const auto add = [&lines](const auto& self, const std::vector<DetailNode>& level,
+                              std::size_t depth) -> void {
+        for (const DetailNode& node : level) {
+            lines.push_back(std::string(depth * 4, ' ') + node.text);
+            self(self, node.children, depth + 1);
+        }
+    };
+    add(add, nodes, 0);
+    return lines;
+}
+
 }  // namespace husmo

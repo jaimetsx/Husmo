@@ -26,4 +26,7 @@ struct DetailNode {
 // could not be decoded.
 [[nodiscard]] std::vector<DetailNode> dissect(ByteSpan frame, Language language);
 
+// The node texts as plain lines, each level indented four more spaces.
+[[nodiscard]] std::vector<std::string> detail_lines(const std::vector<DetailNode>& nodes);
+
 }  // namespace husmo
