@@ -1,0 +1,153 @@
+#include "packet_table_model.hpp"
+
+#include <QColor>
+#include <QStringList>
+
+#include <utility>
+
+namespace husmo::gui {
+
+namespace {
+
+[[nodiscard]] const std::chrono::time_zone* local_time_zone() noexcept {
+    try {
+        return std::chrono::current_zone();
+    } catch (...) {
+        return nullptr;  // no time zone database: show UTC
+    }
+}
+
+}  // namespace
+
+PacketTableModel::PacketTableModel(QObject* parent) : QAbstractTableModel(parent) {
+    options_.time_zone = local_time_zone();
+}
+
+int PacketTableModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(rows_.size());
+}
+
+int PacketTableModel::columnCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : ColumnCount;
+}
+
+QVariant PacketTableModel::data(const QModelIndex& index, int role) const {
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid | CheckIndexOption::ParentIsInvalid)) {
+        return {};
+    }
+    const Row& row = rows_[static_cast<std::size_t>(index.row())];
+    const int column = index.column();
+
+    switch (role) {
+    case Qt::DisplayRole:
+        if (column == Number) {
+            return index.row() + 1;
+        }
+        return row.text[static_cast<std::size_t>(column)];
+    case Qt::ToolTipRole:
+        if (column == Info) {
+            return row.text[Info];
+        }
+        return {};
+    case Qt::TextAlignmentRole:
+        if (column == Number || column == Length) {
+            return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
+        }
+        return {};
+    case Qt::BackgroundRole:
+        if (row.malformed) {
+            return QColor(255, 205, 205);
+        }
+        return {};
+    case Qt::ForegroundRole:
+        // Dark text on the light red background, also under a dark theme.
+        if (row.malformed) {
+            return QColor(Qt::black);
+        }
+        return {};
+    default:
+        return {};
+    }
+}
+
+QVariant PacketTableModel::headerData(int section, Qt::Orientation orientation, int role) const {
+    if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
+        return {};
+    }
+    switch (section) {
+    case Number: return tr("No.");
+    case Time: return tr("Time");
+    case Protocol: return tr("Protocol");
+    case Source: return tr("Source");
+    case Destination: return tr("Destination");
+    case Length: return tr("Length");
+    case Info: return tr("Info");
+    default: return {};
+    }
+}
+
+void PacketTableModel::append(std::vector<PacketRecord> records) {
+    if (records.empty()) {
+        return;
+    }
+    const auto first = static_cast<int>(rows_.size());
+    const auto last = first + static_cast<int>(records.size()) - 1;
+    beginInsertRows({}, first, last);
+    rows_.reserve(rows_.size() + records.size());
+    for (PacketRecord& record : records) {
+        Row row;
+        row.record = std::move(record);
+        row.decoded = decode_ethernet(row.record.data);
+        fillText(row);
+        if (row.malformed) {
+            ++malformed_;
+        }
+        rows_.push_back(std::move(row));
+    }
+    endInsertRows();
+}
+
+void PacketTableModel::clear() {
+    beginResetModel();
+    rows_.clear();
+    malformed_ = 0;
+    endResetModel();
+}
+
+void PacketTableModel::setLanguage(Language language) {
+    options_.language = language;
+    refreshAllRows();
+    emit headerDataChanged(Qt::Horizontal, 0, ColumnCount - 1);
+}
+
+void PacketTableModel::setTimeZone(const std::chrono::time_zone* zone) {
+    options_.time_zone = zone;
+    refreshAllRows();
+}
+
+void PacketTableModel::fillText(Row& row) const {
+    const SummaryFields fields = summarize(row.record, row.decoded, options_);
+    QStringList details;
+    for (const std::string& detail : fields.details) {
+        details.append(QString::fromStdString(detail));
+    }
+    row.text[Time] = QString::fromStdString(fields.time);
+    row.text[Protocol] = QString::fromStdString(fields.protocol);
+    row.text[Source] = QString::fromStdString(fields.source);
+    row.text[Destination] = QString::fromStdString(fields.destination);
+    row.text[Length] = QString::number(fields.length);
+    row.text[Info] = details.join(QStringLiteral(" · "));
+    row.malformed = fields.malformed;
+}
+
+void PacketTableModel::refreshAllRows() {
+    if (rows_.empty()) {
+        return;
+    }
+    for (Row& row : rows_) {
+        fillText(row);
+    }
+    emit dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
+}
+
+}  // namespace husmo::gui

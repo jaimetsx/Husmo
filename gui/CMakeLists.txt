@@ -11,6 +11,27 @@ list(APPEND CMAKE_PREFIX_PATH "${HUSMO_QT_DIR}")
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
 
+# Copies the Qt DLLs and plugins next to an executable so it runs straight
+# from the build folder (double click, the Visual Studio debugger or ctest).
+find_program(HUSMO_WINDEPLOYQT windeployqt
+    HINTS "${HUSMO_QT_DIR}/bin" NO_DEFAULT_PATH REQUIRED)
+function(husmo_deploy_qt target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${HUSMO_WINDEPLOYQT}" --no-compiler-runtime --no-system-d3d-compiler
+                --no-opengl-sw --verbose 0 "$<TARGET_FILE:${target}>"
+        COMMENT "Deploying Qt next to ${target}"
+        VERBATIM)
+endfunction()
+
+# Everything that does not need widgets, so it can be tested without a window.
+qt_add_library(husmo_gui_model STATIC
+    src/packet_table_model.cpp
+    src/packet_table_model.hpp
+)
+target_include_directories(husmo_gui_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(husmo_gui_model PUBLIC husmo::core Qt6::Core Qt6::Gui)
+husmo_set_target_options(husmo_gui_model)
+
 qt_add_executable(husmo-gui WIN32
     src/elevation.cpp
     src/elevation.hpp
@@ -18,15 +39,6 @@ qt_add_executable(husmo-gui WIN32
     src/main_window.cpp
     src/main_window.hpp
 )
-target_link_libraries(husmo-gui PRIVATE husmo::capture Qt6::Widgets)
+target_link_libraries(husmo-gui PRIVATE husmo_gui_model husmo::capture Qt6::Widgets)
 husmo_set_target_options(husmo-gui)
-
-# Copies the Qt DLLs and plugins next to the executable so it runs straight
-# from the build folder (double click, or the Visual Studio debugger).
-find_program(HUSMO_WINDEPLOYQT windeployqt
-    HINTS "${HUSMO_QT_DIR}/bin" NO_DEFAULT_PATH REQUIRED)
-add_custom_command(TARGET husmo-gui POST_BUILD
-    COMMAND "${HUSMO_WINDEPLOYQT}" --no-compiler-runtime --no-system-d3d-compiler
-            --no-opengl-sw --verbose 0 "$<TARGET_FILE:husmo-gui>"
-    COMMENT "Deploying Qt next to husmo-gui"
-    VERBATIM)
+husmo_deploy_qt(husmo-gui)
