@@ -20,9 +20,14 @@ jobs:
       # it is never stored in the repository.
       NPCAP_SDK_URL: https://npcap.com/dist/npcap-sdk-1.17.zip
       NPCAP_SDK_SHA256: AB7E1A6CB8D07427E0071EC11BE380BD9D2BB19AE6AB3F5EDE0698C301638258
-      # Qt for the GUI, installed with aqtinstall and cached between runs.
-      QT_VERSION: 6.12.1
-      QT_ARCH: win64_msvc2022_64
+      # Qt for the GUI, downloaded straight from Qt's online repository (the
+      # same archives the official installer uses) and cached between runs.
+      # aqtinstall cannot handle the per-architecture repository layout that
+      # Qt uses since 6.11. Each archive is pinned by SHA-256; to update Qt,
+      # change the repository path, build stamp and hashes together.
+      QT_REPO: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64
+      QT_ARCHIVE_PREFIX: 6.12.1-0-202611180427
+      QT_ARCHIVE_SUFFIX: -Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z
 
     steps:
       - uses: actions/checkout@v4
@@ -43,24 +48,36 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/Qt
-          key: qt-${{ env.QT_VERSION }}-${{ env.QT_ARCH }}-v1
+          key: qt-${{ env.QT_ARCHIVE_PREFIX }}-msvc2022_64-v2
 
-      - name: Install Qt
+      - name: Download Qt
         if: steps.cache-qt.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check "aqtinstall>=3.1,<4"
-          python -m aqt install-qt windows desktop $env:QT_VERSION $env:QT_ARCH `
-            --outputdir (Join-Path $env:RUNNER_TEMP 'Qt')
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # qtbase: Core, Gui, Widgets, Test. qttools: LinguistTools.
+          # qttranslations: Qt's own strings, deployed by windeployqt.
+          $archives = [ordered]@{
+            qtbase         = '7E96DAC9569F350C4E328BE9F4A53ED18175EBFEEC3E997CDD16832582CEB71E'
+            qttools        = '38870D9905D612D6801D2B2E0D2A1E48DC84A641F0674EE7106DF3A80F820215'
+            qttranslations = '716A4C98A0A9DB9F1EF043BE44EAC7A711E165F19E7B882625BA311617298A3E'
+          }
+          $qt = Join-Path $env:RUNNER_TEMP 'Qt'
+          foreach ($name in $archives.Keys) {
+            $file = "$env:QT_ARCHIVE_PREFIX$name$env:QT_ARCHIVE_SUFFIX"
+            $out = Join-Path $env:RUNNER_TEMP "$name.7z"
+            Invoke-WebRequest -Uri "$env:QT_REPO/$file" -OutFile $out
+            $hash = (Get-FileHash $out -Algorithm SHA256).Hash
+            if ($hash -ne $archives[$name]) { throw "$name hash mismatch: $hash" }
+            7z x $out "-o$qt" -y -bso0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Point CMake at Qt
         shell: pwsh
         run: |
-          $qt = Get-ChildItem (Join-Path $env:RUNNER_TEMP "Qt\$env:QT_VERSION") -Directory |
-            Where-Object { Test-Path (Join-Path $_.FullName 'lib\cmake\Qt6') } | Select-Object -First 1
-          if (-not $qt) { throw 'Qt installation not found' }
-          "QT_ROOT_DIR=$($qt.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $qt = Join-Path $env:RUNNER_TEMP 'Qt'
+          if (-not (Test-Path (Join-Path $qt 'lib\cmake\Qt6'))) { throw 'Qt installation not found' }
+          "QT_ROOT_DIR=$qt" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure, build and test
         shell: pwsh
