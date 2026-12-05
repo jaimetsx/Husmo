@@ -81,6 +81,12 @@ Result<Options, ArgumentProblem> parse_command_line(std::span<const std::string>
             if (!options.count) {
                 return problem(ArgumentError::InvalidCount, *value);
             }
+        } else if (name == "-f" || name == "--filter") {
+            const auto value = take_value();
+            if (!value) {
+                return problem(ArgumentError::MissingValue, name);
+            }
+            options.filter = std::string(*value);
         } else if (name == "-d" || name == "--detail") {
             options.detail = true;
         } else if (argument.size() > 1 && argument.starts_with('-')) {
@@ -115,8 +121,10 @@ Result<Options, ArgumentProblem> parse_command_line(std::span<const std::string>
         if (positional.size() < 2) {
             return problem(ArgumentError::MissingInterface);
         }
-        options.interface = positional[1];
-        expected_arguments = 1;
+        for (std::size_t i = 1; i < positional.size(); ++i) {
+            options.interfaces.emplace_back(positional[i]);
+        }
+        expected_arguments = positional.size() - 1;
         break;
     case Command::Read:
         if (positional.size() < 2) {

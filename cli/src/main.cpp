@@ -2,6 +2,7 @@
 #include "messages.hpp"
 
 #include "husmo/capture.hpp"
+#include "husmo/multi_capture.hpp"
 #include "husmo/decoder.hpp"
 #include "husmo/detail.hpp"
 #include "husmo/format.hpp"
@@ -19,6 +20,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -108,13 +110,23 @@ class PacketPrinter {
 public:
     PacketPrinter(const FormatOptions& options, bool detail) : options_(options), detail_(detail) {}
 
+    // With more than one interface, each line starts with the interface the
+    // packet came from, indexed by PacketRecord::interface_id.
+    void set_interface_names(std::vector<std::string> names) {
+        interface_names_ = std::move(names);
+    }
+
     void print(const PacketRecord& record) {
         const DecodedPacket packet = decode_ethernet(record.data);
         ++packets_;
         if (packet.failure) {
             ++malformed_;
         }
-        print_line(stdout, format_summary(record, packet, options_));
+        std::string line = format_summary(record, packet, options_);
+        if (interface_names_.size() > 1 && record.interface_id < interface_names_.size()) {
+            line = std::format("[{}] {}", interface_names_[record.interface_id], line);
+        }
+        print_line(stdout, line);
         if (detail_) {
             print_detail(record);
         }
@@ -144,6 +156,7 @@ private:
 
     FormatOptions options_;
     bool detail_ = false;
+    std::vector<std::string> interface_names_;
     std::uint64_t packets_ = 0;
     std::uint64_t malformed_ = 0;
 };
@@ -201,6 +214,9 @@ int report_capture_error(const capture::CaptureError& error, std::string_view in
         break;
     case capture::CaptureErrorKind::ReadFailed:
         print_error(cli::format_message(Message::CaptureFailed, language, error.detail));
+        break;
+    case capture::CaptureErrorKind::InvalidFilter:
+        print_error(cli::format_message(Message::InvalidFilter, language, error.detail));
         break;
     }
     return exit_failure;
@@ -299,34 +315,69 @@ int run_list(Language language) {
 
 int run_capture(const cli::Options& options, const FormatOptions& format) {
     const Language language = format.language;
+    const std::string filter = options.filter.value_or(std::string{});
+    // Checked first, so a typo is reported once and not once per interface.
+    if (const auto compiled = capture::PacketFilter::compile(filter); !compiled) {
+        return report_capture_error(compiled.error(), {}, language);
+    }
+
     const auto interfaces = capture::list_interfaces();
     if (!interfaces) {
-        return report_capture_error(interfaces.error(), options.interface, language);
-    }
-    const auto interface = find_interface(*interfaces, options.interface);
-    if (!interface) {
-        print_error(cli::format_message(Message::InterfaceNotFound, language, options.interface));
-        return exit_failure;
-    }
-    const std::string name = display_name(*interface);
-
-    auto capture = capture::LiveCapture::open(interface->name);
-    if (!capture) {
-        return report_capture_error(capture.error(), name, language);
+        return report_capture_error(interfaces.error(), {}, language);
     }
 
-    print_line(stderr, cli::format_message(Message::CapturingOn, language, name));
-    PacketPrinter printer(format, options.detail);
-    int status = exit_success;
-    while (!stop_requested && !reached(options.count, printer.packets())) {
-        auto next = capture->next();
-        if (!next) {
-            status = report_capture_error(next.error(), name, language);
-            break;
+    // Opens every interface before capturing on any, so a wrong argument
+    // stops the program before it prints packets. Repeated interfaces are
+    // opened once.
+    std::vector<std::string> devices;
+    std::vector<std::string> names;
+    std::vector<std::unique_ptr<capture::PacketSource>> sources;
+    for (const std::string& wanted : options.interfaces) {
+        const auto interface = find_interface(*interfaces, wanted);
+        if (!interface) {
+            print_error(cli::format_message(Message::InterfaceNotFound, language, wanted));
+            return exit_failure;
         }
-        if (next->has_value()) {
-            printer.print(**next);
-            std::fflush(stdout);
+        if (std::ranges::find(devices, interface->name) != devices.end()) {
+            continue;
+        }
+        const std::string name = display_name(*interface);
+        auto opened = capture::LiveCapture::open(interface->name, filter);
+        if (!opened) {
+            return report_capture_error(opened.error(), name, language);
+        }
+        devices.push_back(interface->name);
+        names.push_back(name);
+        sources.push_back(std::make_unique<capture::LiveCapture>(std::move(*opened)));
+    }
+
+    std::string all_names;
+    for (const std::string& name : names) {
+        all_names += all_names.empty() ? name : ", " + name;
+    }
+    print_line(stderr, cli::format_message(Message::CapturingOn, language, all_names));
+
+    PacketPrinter printer(format, options.detail);
+    printer.set_interface_names(names);
+    capture::MultiCapture capture(std::move(sources));
+    int status = exit_success;
+    constexpr auto poll_interval = std::chrono::milliseconds(100);
+    while (!stop_requested && !reached(options.count, printer.packets())) {
+        capture::CaptureBatch batch = capture.wait(poll_interval);
+        for (const PacketRecord& record : batch.packets) {
+            if (reached(options.count, printer.packets())) {
+                break;
+            }
+            printer.print(record);
+        }
+        std::fflush(stdout);
+        for (const capture::SourceFailure& failure : batch.failures) {
+            print_error(cli::format_message(Message::InterfaceStopped, language,
+                                            names[failure.source], failure.error.detail));
+            status = exit_failure;
+        }
+        if (capture.running() == 0) {
+            break;  // every interface failed
         }
     }
     printer.print_summary();
@@ -335,22 +386,37 @@ int run_capture(const cli::Options& options, const FormatOptions& format) {
 
 int run_read(const cli::Options& options, const FormatOptions& format) {
     const Language language = format.language;
+    // Only needs Npcap when filtering; plain reading works without it.
+    std::optional<capture::PacketFilter> filter;
+    if (options.filter) {
+        auto compiled = capture::PacketFilter::compile(*options.filter);
+        if (!compiled) {
+            return report_capture_error(compiled.error(), {}, language);
+        }
+        filter.emplace(std::move(*compiled));
+    }
+
     auto reader = PcapReader::open_file(path_from_utf8(options.file));
     if (!reader) {
         return report_file_error(reader.error(), options.file, 0, language);
     }
 
     PacketPrinter printer(format, options.detail);
+    std::uint64_t read = 0;  // packets in the file so far, for error messages
     int status = exit_success;
     while (!stop_requested && !reached(options.count, printer.packets())) {
         auto next = reader->next();
         if (!next) {
             std::fflush(stdout);
-            status = report_file_error(next.error(), options.file, printer.packets() + 1, language);
+            status = report_file_error(next.error(), options.file, read + 1, language);
             break;
         }
         if (!next->has_value()) {
             break;  // end of file
+        }
+        ++read;
+        if (filter && !filter->matches(**next)) {
+            continue;
         }
         printer.print(**next);
     }

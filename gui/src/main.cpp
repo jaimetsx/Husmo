@@ -1,6 +1,8 @@
 #include "elevation.hpp"
+#include "icons.hpp"
 #include "language.hpp"
 #include "main_window.hpp"
+#include "theme.hpp"
 
 #include "husmo/version.hpp"
 
@@ -16,6 +18,8 @@ int main(int argc, char* argv[]) {
     const std::string_view version = husmo::version();
     QApplication::setApplicationVersion(
         QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size())));
+    husmo::gui::applyTheme(app);
+    QApplication::setWindowIcon(husmo::gui::icon(husmo::gui::IconName::App));
 
     husmo::gui::LanguageSwitcher languages;
     languages.apply(husmo::gui::LanguageSwitcher::initialLanguage());

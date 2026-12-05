@@ -13,13 +13,16 @@ constexpr std::array translations{
                 R"(husmo-cli {} - a simple packet analyzer
 
 Usage:
-  husmo-cli list                             List the network interfaces
-  husmo-cli capture <interface> [-c N] [-d]  Capture live traffic (Ctrl+C stops)
-  husmo-cli read <file.pcap> [-c N] [-d]     Show the packets of a capture file
+  husmo-cli list                                  List the network interfaces
+  husmo-cli capture <interface>... [options]      Capture live traffic (Ctrl+C stops)
+  husmo-cli read <file.pcap> [options]            Show the packets of a capture file
 
-<interface> is the number shown by 'list' or the device name.
+<interface> is the number shown by 'list', the device name or the Windows
+name. Give several to capture on all of them at once.
 
 Options:
+  -f, --filter F  Keep only packets that match the BPF filter F,
+                  e.g. "tcp port 443" or "host 192.168.1.1 and not arp"
   -c, --count N   Stop after N packets
   -d, --detail    Show every layer and a hex dump of each packet
   --lang en|es    Language of the output (default: the system language)
@@ -29,13 +32,16 @@ Options:
                 R"(husmo-cli {} - un analizador de paquetes sencillo
 
 Uso:
-  husmo-cli list                              Lista las interfaces de red
-  husmo-cli capture <interfaz> [-c N] [-d]    Captura tráfico en vivo (Ctrl+C para)
-  husmo-cli read <fichero.pcap> [-c N] [-d]   Muestra los paquetes de un fichero
+  husmo-cli list                                  Lista las interfaces de red
+  husmo-cli capture <interfaz>... [opciones]      Captura tráfico en vivo (Ctrl+C para)
+  husmo-cli read <fichero.pcap> [opciones]        Muestra los paquetes de un fichero
 
-<interfaz> es el número que muestra 'list' o el nombre del dispositivo.
+<interfaz> es el número que muestra 'list', el nombre del dispositivo o el
+nombre de Windows. Indica varias para capturar en todas a la vez.
 
 Opciones:
+  -f, --filter F  Deja solo los paquetes que cumplen el filtro BPF F,
+                  p. ej. "tcp port 443" o "host 192.168.1.1 and not arp"
   -c, --count N   Para tras N paquetes
   -d, --detail    Muestra cada capa y un volcado hexadecimal de cada paquete
   --lang en|es    Idioma de la salida (por defecto: el del sistema)
@@ -75,6 +81,9 @@ Opciones:
     Translation{Message::NotEthernet, "{} is not an Ethernet interface; it is not supported yet",
                 "{} no es una interfaz Ethernet; todavía no está soportada"},
     Translation{Message::CaptureFailed, "capture error: {}", "error de captura: {}"},
+    Translation{Message::InvalidFilter, "invalid filter: {}", "filtro no válido: {}"},
+    Translation{Message::InterfaceStopped, "capture on {} stopped: {}",
+                "la captura en {} se ha detenido: {}"},
     Translation{Message::CapturingOn, "Capturing on {}. Press Ctrl+C to stop.",
                 "Capturando en {}. Pulsa Ctrl+C para parar."},
     // "label: number" reads correctly for any count, unlike "1 packets".

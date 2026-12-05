@@ -6,34 +6,43 @@
 #include <QObject>
 
 #include <atomic>
+#include <cstddef>
 #include <string>
 #include <vector>
 
 namespace husmo::gui {
 
-// Runs a live capture on its own thread and hands packets to the GUI thread
-// in batches, so heavy traffic does not flood the event queue.
+// Runs a live capture on one or more interfaces from its own thread and hands
+// packets to the GUI thread in batches, so heavy traffic does not flood the
+// event queue.
 class CaptureWorker : public QObject {
     Q_OBJECT
 
 public:
-    explicit CaptureWorker(std::string device_name, QObject* parent = nullptr);
+    // `filter` is a BPF expression; empty captures everything.
+    CaptureWorker(std::vector<std::string> devices, std::string filter, QObject* parent = nullptr);
 
-    // Thread-safe. run() returns within one read timeout (250 ms).
+    // Thread-safe. run() returns within about one read timeout (250 ms).
     void requestStop() noexcept { stop_requested_ = true; }
 
 public slots:
-    // Opens the interface and captures until requestStop() or an error.
+    // Opens the interfaces and captures until requestStop() or until every
+    // interface has failed.
     void run();
 
 signals:
+    // At least one interface is open and capturing.
     void started();
+    // Each packet's interface_id is its device's index in the constructor list.
     void packetsCaptured(std::vector<husmo::PacketRecord> packets);
-    void failed(husmo::capture::CaptureError error);
+    // The interface at `index` could not be opened or stopped with an error.
+    // The others go on.
+    void interfaceFailed(std::size_t index, husmo::capture::CaptureError error);
     void finished();
 
 private:
-    std::string device_name_;
+    std::vector<std::string> devices_;
+    std::string filter_;
     std::atomic<bool> stop_requested_{false};
 };
 

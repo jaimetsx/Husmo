@@ -40,7 +40,7 @@ TEST(CommandLine, CaptureWithCountAndLanguageInAnyOrder) {
     const auto options = parse({"-c", "10", "capture", "2", "--lang=es"});
     ASSERT_TRUE(options);
     EXPECT_EQ(options->command, Command::Capture);
-    EXPECT_EQ(options->interface, "2");
+    EXPECT_EQ(options->interfaces, std::vector<std::string>{"2"});
     EXPECT_EQ(options->count, 10u);
     EXPECT_EQ(options->language, Language::Spanish);
 }
@@ -79,6 +79,35 @@ TEST(CommandLine, HelpAndVersionWin) {
     EXPECT_EQ(options->command, Command::Version);
 }
 
+TEST(CommandLine, CaptureOnSeveralInterfaces) {
+    const auto options = parse({"capture", "1", "Wi-Fi", "-c", "5", "3"});
+    ASSERT_TRUE(options);
+    EXPECT_EQ(options->interfaces, (std::vector<std::string>{"1", "Wi-Fi", "3"}));
+    EXPECT_EQ(options->count, 5u);
+}
+
+TEST(CommandLine, FilterForCaptureAndRead) {
+    const auto capture = parse({"capture", "1", "-f", "tcp port 443"});
+    ASSERT_TRUE(capture);
+    EXPECT_EQ(capture->filter, "tcp port 443");
+
+    const auto read = parse({"--filter=udp and not port 53", "read", "a.pcap"});
+    ASSERT_TRUE(read);
+    EXPECT_EQ(read->file, "a.pcap");
+    EXPECT_EQ(read->filter, "udp and not port 53");
+
+    const auto none = parse({"read", "a.pcap"});
+    ASSERT_TRUE(none);
+    EXPECT_FALSE(none->filter);
+}
+
+TEST(CommandLine, EmptyFilterIsKept) {
+    // An empty BPF expression is valid and accepts everything.
+    const auto options = parse({"read", "a.pcap", "--filter="});
+    ASSERT_TRUE(options);
+    EXPECT_EQ(options->filter, "");
+}
+
 TEST(CommandLine, Errors) {
     expect_problem({"sniff"}, ArgumentError::UnknownCommand);
     expect_problem({"list", "--verbose"}, ArgumentError::UnknownOption);
@@ -90,6 +119,9 @@ TEST(CommandLine, Errors) {
     expect_problem({"capture", "1", "-c", "12abc"}, ArgumentError::InvalidCount);
     expect_problem({"capture", "1", "-c", "99999999999999999999999"}, ArgumentError::InvalidCount);
     expect_problem({"capture"}, ArgumentError::MissingInterface);
+    expect_problem({"capture", "-f", "tcp"}, ArgumentError::MissingInterface);
+    expect_problem({"capture", "1", "-f"}, ArgumentError::MissingValue);
+    expect_problem({"read", "a.pcap", "--filter"}, ArgumentError::MissingValue);
     expect_problem({"read"}, ArgumentError::MissingFile);
     expect_problem({"read", "a.pcap", "b.pcap"}, ArgumentError::UnexpectedArgument);
     expect_problem({"list", "extra"}, ArgumentError::UnexpectedArgument);

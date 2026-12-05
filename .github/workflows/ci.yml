@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/Qt
-          key: qt-${{ env.QT_ARCHIVE_PREFIX }}-msvc2022_64-v2
+          key: qt-${{ env.QT_ARCHIVE_PREFIX }}-msvc2022_64-v3
 
       - name: Download Qt
         if: steps.cache-qt.outputs.cache-hit != 'true'
@@ -56,8 +56,10 @@ jobs:
         run: |
           # qtbase: Core, Gui, Widgets, Test. qttools: LinguistTools.
           # qttranslations: Qt's own strings, deployed by windeployqt.
+          # qtsvg: Svg, for husmo's icons.
           $archives = [ordered]@{
             qtbase         = '7E96DAC9569F350C4E328BE9F4A53ED18175EBFEEC3E997CDD16832582CEB71E'
+            qtsvg          = 'A45551F4E5876AD1B2CD8D969967F78F5040F3C31CF9991892A3DA130B8EE739'
             qttools        = '38870D9905D612D6801D2B2E0D2A1E48DC84A641F0674EE7106DF3A80F820215'
             qttranslations = '716A4C98A0A9DB9F1EF043BE44EAC7A711E165F19E7B882625BA311617298A3E'
           }

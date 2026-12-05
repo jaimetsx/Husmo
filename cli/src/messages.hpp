@@ -30,6 +30,8 @@ enum class Message {
     OpenFailed,          // {} = interface, {} = detail
     NotEthernet,         // {} = interface
     CaptureFailed,       // {} = detail
+    InvalidFilter,       // {} = detail
+    InterfaceStopped,    // {} = interface, {} = detail
     CapturingOn,         // {} = interface
     Summary,             // {} = packets, {} = malformed
     FileCannotOpen,      // {} = file

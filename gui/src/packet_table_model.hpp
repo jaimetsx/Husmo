@@ -5,8 +5,11 @@
 #include "husmo/i18n.hpp"
 #include "husmo/packet.hpp"
 
+#include "protocol_style.hpp"
+
 #include <QAbstractTableModel>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 #include <chrono>
@@ -16,12 +19,22 @@ namespace husmo::gui {
 
 // Packets shown in the main table, one row per packet. Packets are decoded
 // once on arrival; their display text is cached and rebuilt when the
-// language changes.
+// language changes. Rows are tinted by protocol.
 class PacketTableModel : public QAbstractTableModel {
     Q_OBJECT
 
 public:
-    enum Column { Number, Time, Protocol, Source, Destination, Length, Info, ColumnCount };
+    enum Column {
+        Number,
+        Time,
+        Interface,
+        Protocol,
+        Source,
+        Destination,
+        Length,
+        Info,
+        ColumnCount
+    };
 
     explicit PacketTableModel(QObject* parent = nullptr);
 
@@ -38,6 +51,10 @@ public:
     void setLanguage(Language language);
     // nullptr shows times in UTC. The default is the local time zone.
     void setTimeZone(const std::chrono::time_zone* zone);
+    // Names for the Interface column, indexed by PacketRecord::interface_id.
+    void setInterfaceNames(QStringList names);
+    // Picks the row tints that suit a light or a dark palette.
+    void setColorScheme(ColorScheme scheme);
 
     [[nodiscard]] qsizetype malformedCount() const noexcept { return malformed_; }
     // The packet shown in `row`, or nullptr if there is no such row.
@@ -47,7 +64,9 @@ private:
     struct Row {
         PacketRecord record;  // kept for the per-layer and hex views
         DecodedPacket decoded;
-        std::array<QString, ColumnCount> text;  // Number is computed, not cached
+        // Number and Interface are computed, not cached
+        std::array<QString, ColumnCount> text;
+        ProtocolKind kind = ProtocolKind::Other;
         bool malformed = false;
     };
 
@@ -56,6 +75,8 @@ private:
 
     std::vector<Row> rows_;
     FormatOptions options_;
+    QStringList interfaceNames_;
+    ColorScheme scheme_ = ColorScheme::Light;
     qsizetype malformed_ = 0;
 };
 

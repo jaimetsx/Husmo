@@ -1,10 +1,16 @@
 #include "main_window.hpp"
 
 #include "capture_worker.hpp"
+#include "detail_delegate.hpp"
+#include "elapsed_time.hpp"
+#include "filter_bar.hpp"
 #include "hex_view.hpp"
+#include "icons.hpp"
 #include "language.hpp"
 #include "packet_detail_model.hpp"
 #include "packet_table_model.hpp"
+#include "start_page.hpp"
+#include "theme.hpp"
 
 #include "husmo/version.hpp"
 
@@ -12,23 +18,29 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QEvent>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
-#include <QStyle>
+#include <QStyleHints>
 #include <QTableView>
 #include <QThread>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
+#include <QVBoxLayout>
 
+#include <chrono>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -37,37 +49,59 @@ namespace husmo::gui {
 
 namespace {
 
-const QString interface_setting = QStringLiteral("capture/interface");
+const QString interfaces_setting = QStringLiteral("capture/interfaces");
+const QString legacy_interface_setting = QStringLiteral("capture/interface");  // v0.2-v0.3
+const QString filter_setting = QStringLiteral("capture/filter");
+const QString geometry_setting = QStringLiteral("window/geometry");
+const QString main_splitter_setting = QStringLiteral("window/mainSplitter");
+const QString detail_splitter_setting = QStringLiteral("window/detailSplitter");
 
 [[nodiscard]] QString to_qstring(const std::string& text) {
     return QString::fromStdString(text);
 }
 
-[[nodiscard]] QString display_name(const capture::InterfaceInfo& info) {
-    if (!info.friendly_name.empty()) {
-        return to_qstring(info.friendly_name);
+// A colored dot followed by `text`, for the status bar.
+[[nodiscard]] QString status_with_dot(unsigned color, const QString& text) {
+    return QStringLiteral("<span style=\"color:#%1\">●</span>&nbsp;%2")
+        .arg(color, 6, 16, QLatin1Char('0'))
+        .arg(text.toHtmlEscaped());
+}
+
+// The interfaces worth preselecting on a first start: real adapters with an
+// IPv4 address, which is where a beginner's traffic is.
+[[nodiscard]] QStringList default_selection(const std::vector<capture::InterfaceInfo>& interfaces) {
+    QStringList devices;
+    for (const capture::InterfaceInfo& info : interfaces) {
+        if (!info.loopback && !info.ipv4_addresses.empty()) {
+            devices.append(to_qstring(info.name));
+        }
     }
-    return to_qstring(info.description.empty() ? info.name : info.description);
+    return devices;
 }
 
 }  // namespace
 
 MainWindow::MainWindow(LanguageSwitcher& languages, QWidget* parent)
     : QMainWindow(parent), languages_(languages) {
-    resize(1150, 680);
+    resize(1200, 760);
     model_ = new PacketTableModel(this);
     model_->setLanguage(languages_.current());
+    model_->setColorScheme(currentColorScheme());
     detail_ = new PacketDetailModel(this);
 
     createActions();
     createMenus();
     createToolBar();
     createViews();
-    statusLabel_ = new QLabel(this);
-    statusBar()->addWidget(statusLabel_, 1);
+    createStatusBar();
+
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+            &MainWindow::updateColorScheme);
 
     retranslateUi();
+    updateColorScheme();
     refreshInterfaces();
+    restoreSettings();
     setState(State::Idle);
 }
 
@@ -76,27 +110,33 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::createActions() {
-    const QStyle* style = this->style();
-
     quitAction_ = new QAction(this);
     quitAction_->setShortcut(QKeySequence::Quit);
     connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
-    refreshAction_ = new QAction(style->standardIcon(QStyle::SP_BrowserReload), {}, this);
+    interfacesAction_ = new QAction(icon(IconName::Interfaces), {}, this);
+    interfacesAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+    connect(interfacesAction_, &QAction::triggered, this, &MainWindow::showStartPage);
+
+    refreshAction_ = new QAction(icon(IconName::Refresh), {}, this);
     connect(refreshAction_, &QAction::triggered, this, &MainWindow::refreshInterfaces);
 
-    startAction_ = new QAction(style->standardIcon(QStyle::SP_MediaPlay), {}, this);
+    startAction_ = new QAction(icon(IconName::Start), {}, this);
     startAction_->setShortcut(Qt::Key_F5);
     connect(startAction_, &QAction::triggered, this, &MainWindow::startCapture);
 
-    stopAction_ = new QAction(style->standardIcon(QStyle::SP_MediaStop), {}, this);
+    stopAction_ = new QAction(icon(IconName::Stop), {}, this);
     stopAction_->setShortcut(Qt::Key_F6);
     connect(stopAction_, &QAction::triggered, this, &MainWindow::stopCapture);
 
-    clearAction_ = new QAction(style->standardIcon(QStyle::SP_DialogResetButton), {}, this);
+    clearAction_ = new QAction(icon(IconName::Clear), {}, this);
     connect(clearAction_, &QAction::triggered, this, &MainWindow::clearPackets);
 
-    aboutAction_ = new QAction(this);
+    filterAction_ = new QAction(icon(IconName::Filter), {}, this);
+    filterAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
+    connect(filterAction_, &QAction::triggered, this, [this] { filterBar_->focusEditor(); });
+
+    aboutAction_ = new QAction(icon(IconName::App), {}, this);
     connect(aboutAction_, &QAction::triggered, this, &MainWindow::showAbout);
 
     // Each language is named in itself, so it is recognizable whatever the
@@ -123,6 +163,10 @@ void MainWindow::createMenus() {
     captureMenu_->addAction(clearAction_);
     captureMenu_->addAction(refreshAction_);
 
+    viewMenu_ = menuBar()->addMenu(QString());
+    viewMenu_->addAction(interfacesAction_);
+    viewMenu_->addAction(filterAction_);
+
     languageMenu_ = menuBar()->addMenu(QString());
     languageMenu_->addAction(englishAction_);
     languageMenu_->addAction(spanishAction_);
@@ -135,69 +179,111 @@ void MainWindow::createToolBar() {
     toolBar_ = addToolBar(QString());
     toolBar_->setObjectName(QStringLiteral("mainToolBar"));
     toolBar_->setMovable(false);
+    toolBar_->setIconSize({20, 20});
     toolBar_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
-    interfaceLabel_ = new QLabel(this);
-    interfaces_ = new QComboBox(this);
-    interfaces_->setMinimumContentsLength(40);
-    interfaces_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    interfaceLabel_->setBuddy(interfaces_);
-
-    toolBar_->addWidget(interfaceLabel_);
-    toolBar_->addWidget(interfaces_);
-    toolBar_->addAction(refreshAction_);
+    toolBar_->addAction(interfacesAction_);
     toolBar_->addSeparator();
     toolBar_->addAction(startAction_);
     toolBar_->addAction(stopAction_);
+    toolBar_->addSeparator();
     toolBar_->addAction(clearAction_);
 }
 
+QWidget* MainWindow::createPane(QLabel*& title, QWidget* content) {
+    title = new QLabel(this);
+    title->setObjectName(QStringLiteral("paneTitle"));
+    title->setForegroundRole(QPalette::PlaceholderText);
+
+    auto* pane = new QWidget(this);
+    auto* layout = new QVBoxLayout(pane);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(title);
+    layout->addWidget(content, 1);
+    return pane;
+}
+
 void MainWindow::createViews() {
+    filterBar_ = new FilterBar(this);
+    connect(filterBar_, &FilterBar::submitted, this, &MainWindow::startCapture);
+
+    startPage_ = new StartPage(this);
+    connect(startPage_, &StartPage::startRequested, this, &MainWindow::startCapture);
+    connect(startPage_, &StartPage::refreshRequested, this, &MainWindow::refreshInterfaces);
+    connect(startPage_, &StartPage::selectionChanged, this, [this] { setState(state_); });
+
     table_ = new QTableView(this);
     table_->setModel(model_);
     table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
-    table_->setAlternatingRowColors(true);
     table_->setShowGrid(false);
     table_->setWordWrap(false);
+    table_->setFrameShape(QFrame::NoFrame);
+    // Also the size of the protocol color swatch.
+    table_->setIconSize({9, 9});
     table_->verticalHeader()->hide();
     // Fixed row height lets the view skip measuring every row.
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
-    table_->verticalHeader()->setDefaultSectionSize(table_->fontMetrics().height() + 6);
+    table_->verticalHeader()->setDefaultSectionSize(table_->fontMetrics().height() + 8);
 
     QHeaderView* header = table_->horizontalHeader();
     header->setHighlightSections(false);
     header->setStretchLastSection(true);
+    header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     const int character = table_->fontMetrics().horizontalAdvance(QLatin1Char('0'));
     const std::pair<int, int> widths[] = {
-        {PacketTableModel::Number, 8},   {PacketTableModel::Time, 17},
-        {PacketTableModel::Protocol, 10}, {PacketTableModel::Source, 23},
-        {PacketTableModel::Destination, 23}, {PacketTableModel::Length, 8},
+        {PacketTableModel::Number, 8},       {PacketTableModel::Time, 17},
+        {PacketTableModel::Interface, 16},   {PacketTableModel::Protocol, 11},
+        {PacketTableModel::Source, 23},      {PacketTableModel::Destination, 23},
+        {PacketTableModel::Length, 8},
     };
     for (const auto& [column, characters] : widths) {
         header->resizeSection(column, characters * character);
     }
+    table_->setColumnHidden(PacketTableModel::Interface, true);
 
     // Per-layer tree of the selected packet.
     detailView_ = new QTreeView(this);
     detailView_->setModel(detail_);
+    detailView_->setItemDelegate(new DetailDelegate(detailView_));
     detailView_->setHeaderHidden(true);
     detailView_->setUniformRowHeights(true);
     detailView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    detailView_->setFrameShape(QFrame::NoFrame);
 
     hexView_ = new HexView(this);
+    hexView_->setFrameShape(QFrame::NoFrame);
 
-    // Packets on top, then the selected packet's layers, then its bytes.
-    auto* splitter = new QSplitter(Qt::Vertical, this);
-    splitter->addWidget(table_);
-    splitter->addWidget(detailView_);
-    splitter->addWidget(hexView_);
-    splitter->setStretchFactor(0, 3);
-    splitter->setStretchFactor(1, 2);
-    splitter->setStretchFactor(2, 2);
-    splitter->setChildrenCollapsible(false);
-    setCentralWidget(splitter);
+    // Layers on the left, bytes on the right: both get the full height of
+    // the lower half, which suits wide screens.
+    detailSplitter_ = new QSplitter(Qt::Horizontal, this);
+    detailSplitter_->addWidget(createPane(detailTitle_, detailView_));
+    detailSplitter_->addWidget(createPane(bytesTitle_, hexView_));
+    detailSplitter_->setChildrenCollapsible(false);
+    detailSplitter_->setStretchFactor(0, 1);
+    detailSplitter_->setStretchFactor(1, 1);
+
+    mainSplitter_ = new QSplitter(Qt::Vertical, this);
+    mainSplitter_->addWidget(createPane(packetsTitle_, table_));
+    mainSplitter_->addWidget(detailSplitter_);
+    mainSplitter_->setChildrenCollapsible(false);
+    mainSplitter_->setStretchFactor(0, 3);
+    mainSplitter_->setStretchFactor(1, 2);
+    packetPage_ = mainSplitter_;
+
+    pages_ = new QStackedWidget(this);
+    pages_->addWidget(startPage_);
+    pages_->addWidget(packetPage_);
+
+    auto* central = new QWidget(this);
+    auto* layout = new QVBoxLayout(central);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(filterBar_);
+    layout->addWidget(pages_, 1);
+    setCentralWidget(central);
 
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             &MainWindow::showPacket);
@@ -205,6 +291,24 @@ void MainWindow::createViews() {
             &MainWindow::highlightField);
     // Clearing the table (or starting a new capture) leaves nothing to show.
     connect(model_, &QAbstractItemModel::modelReset, this, &MainWindow::clearDetail);
+}
+
+void MainWindow::createStatusBar() {
+    stateLabel_ = new QLabel(this);
+    stateLabel_->setTextFormat(Qt::RichText);
+    interfacesLabel_ = new QLabel(this);
+    packetsLabel_ = new QLabel(this);
+    elapsedLabel_ = new QLabel(this);
+    elapsedLabel_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+
+    statusBar()->addWidget(stateLabel_);
+    statusBar()->addWidget(interfacesLabel_, 1);
+    statusBar()->addPermanentWidget(packetsLabel_);
+    statusBar()->addPermanentWidget(elapsedLabel_);
+
+    clock_ = new QTimer(this);
+    clock_->setInterval(1000);
+    connect(clock_, &QTimer::timeout, this, &MainWindow::updateStatus);
 }
 
 void MainWindow::showPacket(const QModelIndex& current) {
@@ -231,28 +335,53 @@ void MainWindow::clearDetail() {
     hexView_->clearData();
 }
 
+void MainWindow::updateColorScheme() {
+    model_->setColorScheme(currentColorScheme());
+    refreshStyleSheet();
+    // Keep the selected packet and field as visible when the view loses
+    // focus: by default an inactive selection is barely distinguishable from
+    // the row tints, especially in dark mode.
+    for (QAbstractItemView* view : {static_cast<QAbstractItemView*>(table_),
+                                    static_cast<QAbstractItemView*>(detailView_)}) {
+        QPalette palette = QGuiApplication::palette();
+        for (const QPalette::ColorRole role : {QPalette::Highlight, QPalette::HighlightedText}) {
+            palette.setColor(QPalette::Inactive, role, palette.color(QPalette::Active, role));
+        }
+        view->setPalette(palette);
+    }
+}
+
 void MainWindow::retranslateUi() {
     setWindowTitle(tr("husmo - packet analyzer"));
     fileMenu_->setTitle(tr("&File"));
     captureMenu_->setTitle(tr("&Capture"));
+    viewMenu_->setTitle(tr("&View"));
     languageMenu_->setTitle(tr("&Language"));
     helpMenu_->setTitle(tr("&Help"));
     toolBar_->setWindowTitle(tr("Capture"));
 
     quitAction_->setText(tr("&Quit"));
+    interfacesAction_->setText(tr("&Interfaces"));
+    interfacesAction_->setToolTip(tr("Choose the interfaces to capture on (Ctrl+I)"));
     refreshAction_->setText(tr("&Refresh interfaces"));
     refreshAction_->setToolTip(tr("Refresh the list of network interfaces"));
     startAction_->setText(tr("&Start"));
-    startAction_->setToolTip(tr("Start capturing on the selected interface (F5)"));
+    startAction_->setToolTip(tr("Start capturing on the selected interfaces (F5)"));
     stopAction_->setText(tr("S&top"));
     stopAction_->setToolTip(tr("Stop the capture (F6)"));
     clearAction_->setText(tr("C&lear"));
     clearAction_->setToolTip(tr("Remove all packets from the table"));
+    filterAction_->setText(tr("Capture &filter"));
+    filterAction_->setToolTip(tr("Edit the capture filter (Ctrl+L)"));
     aboutAction_->setText(tr("&About husmo"));
-    interfaceLabel_->setText(tr("&Interface:"));
 
-    // Shown only while the interface list is empty.
-    interfaces_->setPlaceholderText(tr("No interfaces available"));
+    packetsTitle_->setText(tr("Packets"));
+    detailTitle_->setText(tr("Layers"));
+    bytesTitle_->setText(tr("Bytes"));
+
+    if (interfacesProblem_) {
+        startPage_->setProblem(errorMessage(*interfacesProblem_, {}));
+    }
     updateStatus();
 }
 
@@ -281,60 +410,97 @@ void MainWindow::setLanguage(Language language) {
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
+    } else if (event->type() == QEvent::PaletteChange) {
+        updateColorScheme();
     }
     QMainWindow::changeEvent(event);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    saveSettings();
     stopAndWait();
     event->accept();
 }
 
+void MainWindow::restoreSettings() {
+    const QSettings settings;
+    restoreGeometry(settings.value(geometry_setting).toByteArray());
+    mainSplitter_->restoreState(settings.value(main_splitter_setting).toByteArray());
+    detailSplitter_->restoreState(settings.value(detail_splitter_setting).toByteArray());
+    filterBar_->setText(settings.value(filter_setting).toString());
+
+    if (settings.contains(interfaces_setting)) {
+        startPage_->setSelectedDevices(settings.value(interfaces_setting).toStringList());
+    } else if (settings.contains(legacy_interface_setting)) {
+        startPage_->setSelectedDevices({settings.value(legacy_interface_setting).toString()});
+    } else if (const auto list = capture::list_interfaces()) {
+        startPage_->setSelectedDevices(default_selection(*list));
+    }
+}
+
+void MainWindow::saveSettings() const {
+    QSettings settings;
+    settings.setValue(geometry_setting, saveGeometry());
+    settings.setValue(main_splitter_setting, mainSplitter_->saveState());
+    settings.setValue(detail_splitter_setting, detailSplitter_->saveState());
+    settings.setValue(filter_setting, filterBar_->text());
+    settings.setValue(interfaces_setting, startPage_->selectedDevices());
+    settings.remove(legacy_interface_setting);
+}
+
 void MainWindow::refreshInterfaces() {
-    const QString previous = interfaces_->currentData().toString();
-    const QString saved = QSettings().value(interface_setting).toString();
-    interfaces_->clear();
+    if (state_ != State::Idle) {
+        return;
+    }
     interfacesProblem_.reset();
-
     const auto list = capture::list_interfaces();
-    if (!list) {
-        interfacesProblem_ = list.error();
+    if (list) {
+        startPage_->setInterfaces(*list);
     } else {
-        for (const capture::InterfaceInfo& info : *list) {
-            QString label = display_name(info);
-            if (!info.ipv4_addresses.empty()) {
-                label += QStringLiteral("  (%1)").arg(to_qstring(info.ipv4_addresses.front()));
-            }
-            const QString device = to_qstring(info.name);
-            interfaces_->addItem(label, device);
-            interfaces_->setItemData(interfaces_->count() - 1,
-                                     QStringLiteral("%1\n%2").arg(to_qstring(info.description), device),
-                                     Qt::ToolTipRole);
-        }
+        interfacesProblem_ = list.error();
+        startPage_->setProblem(errorMessage(list.error(), {}));
     }
-
-    // Keep the current choice, else the one used last time.
-    for (const QString& wanted : {previous, saved}) {
-        if (const int index = interfaces_->findData(wanted); !wanted.isEmpty() && index >= 0) {
-            interfaces_->setCurrentIndex(index);
-            break;
-        }
-    }
-    retranslateUi();
     setState(state_);
 }
 
+void MainWindow::showStartPage() {
+    if (state_ == State::Idle) {
+        pages_->setCurrentWidget(startPage_);
+    }
+}
+
 void MainWindow::startCapture() {
-    if (state_ != State::Idle || interfaces_->currentIndex() < 0) {
+    if (state_ != State::Idle) {
         return;
     }
-    const QString device = interfaces_->currentData().toString();
-    QSettings().setValue(interface_setting, device);
-    captureInterface_ = interfaces_->currentText();
-    model_->clear();
+    const QStringList devices = startPage_->selectedDevices();
+    if (devices.isEmpty()) {
+        showStartPage();
+        return;
+    }
+    if (filterBar_->validateNow() == FilterBar::State::Invalid) {
+        QMessageBox::warning(this, tr("Capture filter"),
+                             tr("The capture filter is not valid:\n%1")
+                                 .arg(filterBar_->errorText()));
+        filterBar_->focusEditor();
+        return;
+    }
+    saveSettings();
 
+    captureNames_ = startPage_->selectedNames();
+    captureFailed_.assign(static_cast<std::size_t>(captureNames_.size()), false);
+    model_->clear();
+    model_->setInterfaceNames(captureNames_);
+    // The Interface column only says something when there is a choice.
+    table_->setColumnHidden(PacketTableModel::Interface, captureNames_.size() < 2);
+    pages_->setCurrentWidget(packetPage_);
+
+    std::vector<std::string> deviceNames;
+    for (const QString& device : devices) {
+        deviceNames.push_back(device.toStdString());
+    }
     captureThread_ = new QThread(this);
-    auto* worker = new CaptureWorker(device.toStdString());
+    auto* worker = new CaptureWorker(std::move(deviceNames), filterBar_->text().toStdString());
     worker->moveToThread(captureThread_);
     worker_ = worker;
 
@@ -349,8 +515,11 @@ void MainWindow::startCapture() {
 
     connect(worker, &CaptureWorker::started, this, &MainWindow::onCaptureStarted);
     connect(worker, &CaptureWorker::packetsCaptured, this, &MainWindow::onPacketsCaptured);
-    connect(worker, &CaptureWorker::failed, this, &MainWindow::onCaptureFailed);
+    connect(worker, &CaptureWorker::interfaceFailed, this, &MainWindow::onInterfaceFailed);
 
+    clock_->stop();
+    elapsed_.invalidate();
+    finalElapsedMs_ = 0;
     setState(State::Starting);
     captureThread_->start();
 }
@@ -369,16 +538,22 @@ void MainWindow::clearPackets() {
 
 void MainWindow::showAbout() {
     const std::string_view version = husmo::version();
-    QMessageBox::about(
-        this, tr("About husmo"),
+    QMessageBox about(this);
+    about.setWindowTitle(tr("About husmo"));
+    about.setIconPixmap(icon(IconName::App).pixmap(64, 64));
+    about.setText(
         tr("<h3>husmo %1</h3><p>A simple packet analyzer.</p>"
-           "<p>Captures with Npcap and decodes Ethernet, IPv4, TCP, UDP and ICMP.</p>"
+           "<p>Captures with Npcap on one or more interfaces, with BPF capture filters, "
+           "and decodes Ethernet, IPv4, TCP, UDP and ICMP.</p>"
            "<p>MIT License.</p>")
             .arg(QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size()))));
+    about.exec();
 }
 
 void MainWindow::onCaptureStarted() {
     if (state_ == State::Starting) {
+        elapsed_.start();
+        clock_->start();
         setState(State::Capturing);
     }
 }
@@ -394,12 +569,22 @@ void MainWindow::onPacketsCaptured(std::vector<husmo::PacketRecord> packets) {
     updateStatus();
 }
 
-void MainWindow::onCaptureFailed(const husmo::capture::CaptureError& error) {
-    QMessageBox::warning(this, tr("Capture"), errorMessage(error));
+void MainWindow::onInterfaceFailed(std::size_t index,
+                                   const husmo::capture::CaptureError& error) {
+    if (index < captureFailed_.size()) {
+        captureFailed_[index] = true;
+    }
+    updateStatus();
+    QMessageBox::warning(this, tr("Capture"),
+                         errorMessage(error, captureNames_.value(static_cast<qsizetype>(index))));
 }
 
 void MainWindow::onCaptureFinished() {
     captureThread_ = nullptr;
+    if (clock_->isActive()) {
+        finalElapsedMs_ = elapsed_.elapsed();
+        clock_->stop();
+    }
     setState(State::Idle);
 }
 
@@ -407,27 +592,63 @@ void MainWindow::setState(State state) {
     state_ = state;
     const bool idle = state == State::Idle;
     const bool running = state == State::Starting || state == State::Capturing;
-    startAction_->setEnabled(idle && interfaces_->count() > 0);
+    const bool selection = !startPage_->selectedDevices().isEmpty();
+    startAction_->setEnabled(idle && selection);
     stopAction_->setEnabled(running);
     refreshAction_->setEnabled(idle);
-    interfaces_->setEnabled(idle && interfaces_->count() > 0);
+    interfacesAction_->setEnabled(idle);
+    startPage_->setStartEnabled(idle);
+    filterBar_->setEditable(idle);
     updateStatus();
 }
 
 void MainWindow::updateStatus() {
-    QString state;
+    QStringList active;
+    for (qsizetype i = 0; i < captureNames_.size(); ++i) {
+        const auto index = static_cast<std::size_t>(i);
+        if (index >= captureFailed_.size() || !captureFailed_[index]) {
+            active.append(captureNames_[i]);
+        }
+    }
+    const QString names = active.join(QStringLiteral(", "));
+
     switch (state_) {
     case State::Idle:
-        state = interfacesProblem_ ? errorMessage(*interfacesProblem_) : tr("Ready");
+        if (interfacesProblem_) {
+            stateLabel_->setText(status_with_dot(error_color, tr("Npcap problem")));
+        } else if (model_->rowCount() > 0 || elapsed_.isValid()) {
+            stateLabel_->setText(status_with_dot(0x8a8f98, tr("Stopped")));
+        } else {
+            stateLabel_->setText(status_with_dot(0x8a8f98, tr("Ready")));
+        }
         break;
-    case State::Starting: state = tr("Opening %1...").arg(captureInterface_); break;
-    case State::Capturing: state = tr("Capturing on %1").arg(captureInterface_); break;
-    case State::Stopping: state = tr("Stopping..."); break;
+    case State::Starting:
+        stateLabel_->setText(status_with_dot(busy_color, tr("Opening...")));
+        break;
+    case State::Capturing:
+        stateLabel_->setText(status_with_dot(ok_color, tr("Capturing")));
+        break;
+    case State::Stopping:
+        stateLabel_->setText(status_with_dot(busy_color, tr("Stopping...")));
+        break;
     }
-    statusLabel_->setText(tr("%1  ·  Packets: %2  ·  Malformed: %3")
-                              .arg(state)
-                              .arg(model_->rowCount())
-                              .arg(model_->malformedCount()));
+
+    const bool showInterfaces = state_ != State::Idle || elapsed_.isValid();
+    interfacesLabel_->setText(showInterfaces && !names.isEmpty()
+                                  ? tr("Interfaces: %1").arg(names)
+                                  : QString());
+    packetsLabel_->setText(tr("Packets: %1  ·  Malformed: %2")
+                               .arg(QLocale().toString(model_->rowCount()))
+                               .arg(QLocale().toString(model_->malformedCount())));
+    if (elapsed_.isValid()) {
+        const qint64 ms = clock_->isActive() ? elapsed_.elapsed() : finalElapsedMs_;
+        const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::milliseconds(ms));
+        elapsedLabel_->setText(QStringLiteral("⏱ %1").arg(formatElapsed(seconds)));
+        elapsedLabel_->setVisible(true);
+    } else {
+        elapsedLabel_->setVisible(false);
+    }
 }
 
 void MainWindow::stopAndWait() {
@@ -440,7 +661,8 @@ void MainWindow::stopAndWait() {
     captureThread_->wait();
 }
 
-QString MainWindow::errorMessage(const capture::CaptureError& error) const {
+QString MainWindow::errorMessage(const capture::CaptureError& error,
+                                 const QString& interface) const {
     const QString detail = to_qstring(error.detail);
     switch (error.kind) {
     case capture::CaptureErrorKind::NpcapNotFound:
@@ -448,12 +670,13 @@ QString MainWindow::errorMessage(const capture::CaptureError& error) const {
     case capture::CaptureErrorKind::ListFailed:
         return tr("Cannot list the network interfaces: %1").arg(detail);
     case capture::CaptureErrorKind::OpenFailed:
-        return tr("Cannot capture on %1: %2").arg(captureInterface_, detail);
+        return tr("Cannot capture on %1: %2").arg(interface, detail);
     case capture::CaptureErrorKind::NotEthernet:
-        return tr("%1 is not an Ethernet interface. It is not supported yet.")
-            .arg(captureInterface_);
+        return tr("%1 is not an Ethernet interface. It is not supported yet.").arg(interface);
     case capture::CaptureErrorKind::ReadFailed:
-        return tr("Capture error: %1").arg(detail);
+        return tr("Capture error on %1: %2").arg(interface, detail);
+    case capture::CaptureErrorKind::InvalidFilter:
+        return tr("The capture filter is not valid:\n%1").arg(detail);
     }
     return detail;
 }
