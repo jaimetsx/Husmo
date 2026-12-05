@@ -30,7 +30,7 @@ jobs:
       QT_ARCHIVE_SUFFIX: -Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download Npcap SDK
         shell: pwsh
@@ -45,7 +45,7 @@ jobs:
 
       - name: Cache Qt
         id: cache-qt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/Qt
           key: qt-${{ env.QT_ARCHIVE_PREFIX }}-msvc2022_64-v3
