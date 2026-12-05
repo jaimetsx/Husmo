@@ -124,6 +124,21 @@ struct DeviceListDeleter {
     void operator()(pcap_if_t* devices) const noexcept { pcap_freealldevs(devices); }
 };
 
+struct DeadCloser {
+    void operator()(pcap_t* handle) const noexcept { pcap_close(handle); }
+};
+
+// Compiles `expression` into `program` for the link layer of `handle`. The
+// netmask is only used by "ip broadcast", which husmo does not need.
+[[nodiscard]] std::optional<CaptureError> compile_into(pcap_t* handle, const std::string& expression,
+                                                       bpf_program& program) {
+    constexpr int optimize = 1;
+    if (pcap_compile(handle, &program, expression.c_str(), optimize, PCAP_NETMASK_UNKNOWN) != 0) {
+        return CaptureError{CaptureErrorKind::InvalidFilter, pcap_geterr(handle)};
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 bool npcap_available() noexcept {
@@ -161,9 +176,51 @@ void LiveCapture::PcapCloser::operator()(::pcap* handle) const noexcept {
     pcap_close(handle);
 }
 
+struct PacketFilter::Program {
+    Program() = default;
+    Program(const Program&) = delete;
+    Program& operator=(const Program&) = delete;
+    // Safe on a zeroed program too: pcap_freecode ignores missing instructions.
+    ~Program() { pcap_freecode(&code); }
+
+    bpf_program code{};
+};
+
+PacketFilter::PacketFilter(std::unique_ptr<Program> program) noexcept
+    : program_(std::move(program)) {}
+PacketFilter::PacketFilter(PacketFilter&&) noexcept = default;
+PacketFilter& PacketFilter::operator=(PacketFilter&&) noexcept = default;
+PacketFilter::~PacketFilter() = default;
+
+Result<PacketFilter, CaptureError> PacketFilter::compile(const std::string& expression) {
+    if (!npcap_available()) {
+        return CaptureError{CaptureErrorKind::NpcapNotFound, {}};
+    }
+    // A "dead" handle stands for a link type without any device behind it.
+    const std::unique_ptr<pcap_t, DeadCloser> dead(
+        pcap_open_dead(DLT_EN10MB, LiveCapture::snap_length));
+    if (!dead) {
+        return CaptureError{CaptureErrorKind::InvalidFilter, {}};
+    }
+    auto program = std::make_unique<Program>();
+    if (auto error = compile_into(dead.get(), expression, program->code)) {
+        return std::move(*error);
+    }
+    return PacketFilter(std::move(program));
+}
+
+bool PacketFilter::matches(const PacketRecord& record) const noexcept {
+    pcap_pkthdr header{};
+    header.caplen = static_cast<bpf_u_int32>(
+        std::min<std::size_t>(record.data.size(), LiveCapture::snap_length));
+    header.len = std::max(record.original_length, header.caplen);
+    return pcap_offline_filter(&program_->code, &header, record.data.data()) != 0;
+}
+
 LiveCapture::LiveCapture(Handle handle) noexcept : handle_(std::move(handle)) {}
 
-Result<LiveCapture, CaptureError> LiveCapture::open(const std::string& interface_name) {
+Result<LiveCapture, CaptureError> LiveCapture::open(const std::string& interface_name,
+                                                    const std::string& filter) {
     if (!npcap_available()) {
         return CaptureError{CaptureErrorKind::NpcapNotFound, {}};
     }
@@ -190,6 +247,17 @@ Result<LiveCapture, CaptureError> LiveCapture::open(const std::string& interface
     }
     if (pcap_datalink(raw) != DLT_EN10MB) {
         return CaptureError{CaptureErrorKind::NotEthernet, {}};
+    }
+    if (!filter.empty()) {
+        bpf_program program{};
+        if (auto problem = compile_into(raw, filter, program)) {
+            return std::move(*problem);
+        }
+        const int set = pcap_setfilter(raw, &program);
+        pcap_freecode(&program);  // the driver keeps its own copy
+        if (set != 0) {
+            return CaptureError{CaptureErrorKind::InvalidFilter, pcap_geterr(raw)};
+        }
     }
     return LiveCapture(std::move(handle));
 }

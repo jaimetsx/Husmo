@@ -43,7 +43,16 @@ QVariant PacketTableModel::data(const QModelIndex& index, int role) const {
         if (column == Number) {
             return index.row() + 1;
         }
+        if (column == Interface) {
+            return interfaceNames_.value(static_cast<qsizetype>(row.record.interface_id));
+        }
         return row.text[static_cast<std::size_t>(column)];
+    case Qt::DecorationRole:
+        // A small swatch of the protocol's color next to its name.
+        if (column == Protocol) {
+            return accentColor(row.kind);
+        }
+        return {};
     case Qt::ToolTipRole:
         if (column == Info) {
             return row.text[Info];
@@ -55,14 +64,13 @@ QVariant PacketTableModel::data(const QModelIndex& index, int role) const {
         }
         return {};
     case Qt::BackgroundRole:
-        if (row.malformed) {
-            return QColor(255, 205, 205);
+        if (const QColor color = rowBackground(row.kind, scheme_); color.isValid()) {
+            return color;
         }
         return {};
     case Qt::ForegroundRole:
-        // Dark text on the light red background, also under a dark theme.
-        if (row.malformed) {
-            return QColor(Qt::black);
+        if (const QColor color = rowForeground(row.kind, scheme_); color.isValid()) {
+            return color;
         }
         return {};
     default:
@@ -77,6 +85,7 @@ QVariant PacketTableModel::headerData(int section, Qt::Orientation orientation, 
     switch (section) {
     case Number: return tr("No.");
     case Time: return tr("Time");
+    case Interface: return tr("Interface");
     case Protocol: return tr("Protocol");
     case Source: return tr("Source");
     case Destination: return tr("Destination");
@@ -125,6 +134,24 @@ void PacketTableModel::setTimeZone(const std::chrono::time_zone* zone) {
     refreshAllRows();
 }
 
+void PacketTableModel::setInterfaceNames(QStringList names) {
+    interfaceNames_ = std::move(names);
+    if (!rows_.empty()) {
+        emit dataChanged(index(0, Interface), index(rowCount() - 1, Interface), {Qt::DisplayRole});
+    }
+}
+
+void PacketTableModel::setColorScheme(ColorScheme scheme) {
+    if (scheme == scheme_) {
+        return;
+    }
+    scheme_ = scheme;
+    if (!rows_.empty()) {
+        emit dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1),
+                         {Qt::BackgroundRole, Qt::ForegroundRole});
+    }
+}
+
 const PacketRecord* PacketTableModel::record(int row) const noexcept {
     if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
         return nullptr;
@@ -145,6 +172,7 @@ void PacketTableModel::fillText(Row& row) const {
     row.text[Length] = QString::number(fields.length);
     row.text[Info] = details.join(QStringLiteral(" · "));
     row.malformed = fields.malformed;
+    row.kind = classify(row.decoded);
 }
 
 void PacketTableModel::refreshAllRows() {

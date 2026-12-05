@@ -13,6 +13,7 @@ find_library(NPCAP_WPCAP_LIBRARY wpcap
     PATHS "${NPCAP_SDK_DIR}/Lib/x64" NO_DEFAULT_PATH REQUIRED)
 
 add_library(husmo_capture STATIC
+    src/multi_capture.cpp
     src/npcap_capture.cpp
 )
 add_library(husmo::capture ALIAS husmo_capture)

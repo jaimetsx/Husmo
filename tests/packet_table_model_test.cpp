@@ -46,7 +46,7 @@ protected:
 
 }  // namespace
 
-TEST_F(PacketTableModelTest, StartsEmptyWithSevenColumns) {
+TEST_F(PacketTableModelTest, StartsEmptyWithEveryColumn) {
     EXPECT_EQ(model_.rowCount(), 0);
     EXPECT_EQ(model_.columnCount(), PacketTableModel::ColumnCount);
     EXPECT_EQ(model_.headerData(PacketTableModel::Protocol, Qt::Horizontal, Qt::DisplayRole),
@@ -69,9 +69,58 @@ TEST_F(PacketTableModelTest, AppendFillsEveryColumn) {
 TEST_F(PacketTableModelTest, MalformedRowsAreCountedAndHighlighted) {
     model_.append(sample_records());
     EXPECT_EQ(model_.malformedCount(), 1);
-    EXPECT_TRUE(model_.data(model_.index(2, PacketTableModel::Info), Qt::BackgroundRole)
-                    .canConvert<QColor>());
+    const auto background = [&](int row) {
+        return model_.data(model_.index(row, PacketTableModel::Info), Qt::BackgroundRole)
+            .value<QColor>();
+    };
+    EXPECT_EQ(background(2), gui::rowBackground(gui::ProtocolKind::Malformed,
+                                                gui::ColorScheme::Light));
+    EXPECT_EQ(background(0), gui::rowBackground(gui::ProtocolKind::Tcp, gui::ColorScheme::Light));
+    EXPECT_NE(background(0), background(2));
+}
+
+TEST_F(PacketTableModelTest, RowsWithoutAKnownProtocolAreNotTinted) {
+    // An IPv6 frame: husmo does not decode IPv6 yet.
+    model_.append({make_record(ethernet(ether_type::ipv6, Bytes(40, 0)), sample_time)});
     EXPECT_FALSE(model_.data(model_.index(0, PacketTableModel::Info), Qt::BackgroundRole).isValid());
+    EXPECT_FALSE(model_.data(model_.index(0, PacketTableModel::Info), Qt::ForegroundRole).isValid());
+}
+
+TEST_F(PacketTableModelTest, ColorSchemeChangesTheTints) {
+    model_.append(sample_records());
+    QSignalSpy data(&model_, &PacketTableModel::dataChanged);
+    model_.setColorScheme(gui::ColorScheme::Dark);
+    EXPECT_EQ(data.count(), 1);
+    EXPECT_EQ(model_.data(model_.index(0, PacketTableModel::Time), Qt::BackgroundRole)
+                  .value<QColor>(),
+              gui::rowBackground(gui::ProtocolKind::Tcp, gui::ColorScheme::Dark));
+    model_.setColorScheme(gui::ColorScheme::Dark);  // no change, no signal
+    EXPECT_EQ(data.count(), 1);
+}
+
+TEST_F(PacketTableModelTest, ProtocolColumnShowsAColorSwatch) {
+    model_.append(sample_records());
+    EXPECT_EQ(model_.data(model_.index(1, PacketTableModel::Protocol), Qt::DecorationRole)
+                  .value<QColor>(),
+              gui::accentColor(gui::ProtocolKind::Icmp));
+    EXPECT_FALSE(model_.data(model_.index(1, PacketTableModel::Info), Qt::DecorationRole).isValid());
+}
+
+TEST_F(PacketTableModelTest, InterfaceColumnNamesTheSource) {
+    auto records = sample_records();
+    records[1].interface_id = 1;
+    records[2].interface_id = 7;  // no name for it
+    model_.append(std::move(records));
+    EXPECT_EQ(text(model_, 0, PacketTableModel::Interface), QString());
+
+    QSignalSpy data(&model_, &PacketTableModel::dataChanged);
+    model_.setInterfaceNames({QStringLiteral("Ethernet"), QStringLiteral("Wi-Fi")});
+    EXPECT_EQ(data.count(), 1);
+    EXPECT_EQ(text(model_, 0, PacketTableModel::Interface), QStringLiteral("Ethernet"));
+    EXPECT_EQ(text(model_, 1, PacketTableModel::Interface), QStringLiteral("Wi-Fi"));
+    EXPECT_EQ(text(model_, 2, PacketTableModel::Interface), QString());
+    EXPECT_EQ(model_.headerData(PacketTableModel::Interface, Qt::Horizontal, Qt::DisplayRole),
+              QStringLiteral("Interface"));
 }
 
 TEST_F(PacketTableModelTest, AppendingInBatchesKeepsNumbering) {

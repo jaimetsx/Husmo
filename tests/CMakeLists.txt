@@ -44,6 +44,16 @@ add_executable(husmo_cli_tests
 target_link_libraries(husmo_cli_tests PRIVATE husmo_cli_support GTest::gtest_main)
 husmo_set_target_options(husmo_cli_tests)
 
+# Live capture library: the multi-source merger runs anywhere; the BPF filter
+# tests skip themselves when Npcap is not installed (as on CI runners).
+add_executable(husmo_capture_tests
+    multi_capture_test.cpp
+    packet_filter_test.cpp
+)
+target_include_directories(husmo_capture_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(husmo_capture_tests PRIVATE husmo::capture GTest::gtest_main)
+husmo_set_target_options(husmo_capture_tests)
+
 # PRE_TEST discovery runs the binaries at test time, not at build time, so the
 # build does not depend on the ASan runtime being on PATH. Listing the tests of
 # an ASan build can take longer than the default 5 seconds on a cold CI runner.
@@ -52,12 +62,15 @@ gtest_discover_tests(husmo_core_tests DISCOVERY_MODE PRE_TEST
     DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
 gtest_discover_tests(husmo_cli_tests DISCOVERY_MODE PRE_TEST
     DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
+gtest_discover_tests(husmo_capture_tests DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT ${husmo_discovery_timeout})
 
 if(HUSMO_BUILD_GUI)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(husmo_gui_tests
         packet_detail_model_test.cpp
         packet_table_model_test.cpp
+        protocol_style_test.cpp
     )
     target_include_directories(husmo_gui_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(husmo_gui_tests PRIVATE husmo_gui_model Qt6::Test GTest::gtest_main)
